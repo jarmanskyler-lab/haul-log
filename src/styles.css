@@ -9,7 +9,8 @@ body { margin: 0; }
 button, input, select, textarea { font: inherit; }
 .app { max-width: 640px; margin: 0 auto; min-height: 100vh; padding-bottom: 90px; }
 header { position: sticky; top: 0; z-index: 5; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top)); }
-header h1 { margin: 0; font-size: 21px; cursor: pointer; }
+header h1 { margin: 0; font-size: 18px; line-height: 1.15; cursor: pointer; }
+header h1 small { display: block; font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
 .net { font-size: 13px; padding: 3px 9px; border-radius: 99px; }
 .net.up { background: var(--green2); }
 .net.down { background: var(--gold); color: var(--ink); }

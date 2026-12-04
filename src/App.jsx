@@ -47,7 +47,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <h1 onClick={() => setView({ name: 'list' })}>Haul Log</h1>
+        <h1 onClick={() => setView({ name: 'list' })}><small>Steve Jarman</small>Livestock Transportation</h1>
         <span className={'net ' + (online ? 'up' : 'down')}>{online ? 'Online' : 'No signal, saving on phone'}</span>
       </header>
       {syncMsg && view.name === 'list' && <div className="sync">{syncMsg}</div>}
@@ -82,7 +82,7 @@ function useReminders(loads) {
       if (told.current.has(l.id)) continue
       told.current.add(l.id)
       if ('Notification' in window && Notification.permission === 'granted') {
-        navigator.serviceWorker?.ready.then((r) => r.showNotification('Haul Log reminder', { body: `${l.animalType}, ${l.headCount} hd: every ${l.reminderHours} hrs` }))
+        navigator.serviceWorker?.ready.then((r) => r.showNotification('Jarman Livestock reminder', { body: `${l.animalType}, ${l.headCount} hd: every ${l.reminderHours} hrs` }))
       }
     }
   }, [due])

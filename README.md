@@ -1,4 +1,4 @@
-# Haul Log
+# Steve Jarman Livestock Transportation: Haul Log
 
 A phone app for tracking livestock loads: photos and video stamped with time, date and GPS,
 pickup / staged / handoff / delivered / paid steps, price by quote or rate per mile, and

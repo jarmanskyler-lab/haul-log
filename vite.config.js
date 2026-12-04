@@ -11,9 +11,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],
       manifest: {
-        name: 'Haul Log',
-        short_name: 'Haul Log',
-        description: 'Livestock hauling tracker',
+        name: 'Steve Jarman Livestock Transportation',
+        short_name: 'Steve Jarman Livestock Transportation',
+        description: 'Load tracker for Steve Jarman Livestock Transportation',
         theme_color: '#1f3a2e',
         background_color: '#f4f1ea',
         display: 'standalone',
