@@ -371,6 +371,12 @@ function MediaGrid({ items }) {
 function MediaThumb({ m }) {
   const url = useBlobUrl(m.blob)
   if (!url) return null
+  if (m.animalNo) return (
+    <figure className="animal">
+      {m.kind === 'video' ? <video src={url} controls playsInline /> : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="" /></a>}
+      <figcaption>#{m.animalNo}{m.tag ? ` · ${m.tag}` : ''}</figcaption>
+    </figure>
+  )
   return m.kind === 'video'
     ? <video src={url} controls playsInline />
     : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="" /></a>
@@ -392,10 +398,17 @@ function StepSheet({ load, type, onClose }) {
   const [f, setF] = useState({ notes: '', headCount: type === 'pickup' ? load.headCount : '', yard: YARDS[0], driverName: '', driverPhone: '', handoffDir: 'out', handoffWhat: '', paidBy: '' })
   const [files, setFiles] = useState([])
   const [busy, setBusy] = useState(false)
+  const [animals, setAnimals] = useState([])
+  const [group, setGroup] = useState(false)
   const set = (k) => (v) => setF((o) => ({ ...o, [k]: v }))
   const add = (fs) => setFiles((o) => [...o, ...fs.map((file) => ({ blob: file, kind: file.type.startsWith('video') ? 'video' : 'photo', at: Date.now() }))])
 
   const save = async () => {
+    if (type === 'pickup' && !group) {
+      const missing = animals.map((a, i) => (a.files.length ? null : i + 1)).filter(Boolean)
+      if (missing.length && !confirm(`No photo or video yet for animal ${missing.join(', ')}. Save anyway?`)) return
+    }
+    if (type === 'pickup' && group && !files.length && !confirm('No group video or photo yet. Save anyway?')) return
     setBusy(true)
     const fields = { notes: f.notes }
     if (type === 'pickup' || type === 'delivered') fields.headCount = f.headCount
@@ -404,7 +417,11 @@ function StepSheet({ load, type, onClose }) {
     if (type === 'paid') fields.paidBy = f.paidBy
     // Each photo keeps the moment it was taken; the step's GPS fix is shared with them.
     const pos = await getPosition()
-    await addEvent(load, type, fields, files.map((x) => ({ ...x, ...pos })))
+    const animalFiles = type === 'pickup' && !group
+      ? animals.flatMap((a, i) => a.files.map((x) => ({ ...x, animalNo: i + 1, tag: a.tag })))
+      : []
+    if (type === 'pickup') fields.animals = group ? null : animals.map((a, i) => ({ no: i + 1, tag: a.tag, count: a.files.length }))
+    await addEvent(load, type, fields, [...animalFiles, ...files].map((x) => ({ ...x, ...pos })))
     if (type === 'pickup') await saveLoad({ ...(await db.loads.get(load.id)), pickedUpAt: Date.now() })
     if (type === 'delivered') await saveLoad({ ...(await db.loads.get(load.id)), deliveredAt: Date.now() })
     if ('Notification' in window && Notification.permission === 'default' && parseFloat(load.reminderHours) > 0) Notification.requestPermission()
@@ -432,13 +449,15 @@ function StepSheet({ load, type, onClose }) {
           <div className="total">Load pays: <strong>{money(loadPrice(load))}</strong></div>
           <Field label="Who paid" value={f.paidBy} onChange={set('paidBy')} placeholder="Name, check #, etc." />
         </>}
-        {type !== 'paid' && (
+        {type === 'pickup' && <AnimalCapture count={f.headCount} animals={animals} setAnimals={setAnimals} group={group} setGroup={setGroup} />}
+        {type !== 'paid' && (type !== 'pickup' || group) && (
           <div className="capture">
             <PhotoButton label="📷 Take photo" accept="image/*" onFiles={add} />
             <PhotoButton label="🎥 Take video" accept="video/*" onFiles={add} />
           </div>
         )}
         {files.length > 0 && <div className="muted">{files.length} photo/video added</div>}
+        {type === 'pickup' && !group && <PhotoButton label="＋ Extra photo or video of the whole load" accept="image/*,video/*" onFiles={add} />}
         <Area label="Notes" value={f.notes} onChange={set('notes')} placeholder="How the animals look, anything worth noting" />
         <div className="actions">
           <button className="primary" disabled={busy} onClick={save}>{busy ? 'Getting GPS…' : 'Save'}</button>
@@ -557,4 +576,42 @@ function haulTime(a, b) {
   if (!a || !b) return ''
   const m = Math.max(0, Math.round((b - a) / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60)
   return d ? `${d} day${d > 1 ? 's' : ''} ${h} hr` : h ? `${h} hr ${m % 60} min` : `${m} min`
+}
+
+// At pickup: one slot per head, each needs a photo or video before the haul starts.
+function AnimalCapture({ count, animals, setAnimals, group, setGroup }) {
+  const n = Math.min(Math.max(parseInt(count) || 0, 0), 100)
+  useEffect(() => {
+    setAnimals((old) => Array.from({ length: n }, (_, i) => old[i] || { tag: '', files: [] }))
+  }, [n])
+  const upd = (i, patch) => setAnimals((old) => old.map((a, j) => (j === i ? { ...a, ...patch } : a)))
+  const addTo = (i) => (fs) => upd(i, { files: [...animals[i].files, ...fs.map((file) => ({ blob: file, kind: file.type.startsWith('video') ? 'video' : 'photo', at: Date.now() }))] })
+  const done = animals.filter((a) => a.files.length).length
+  return (
+    <div className="animals">
+      <div className="seg">
+        <button type="button" className={!group ? 'on' : ''} onClick={() => setGroup(false)}>Each animal</button>
+        <button type="button" className={group ? 'on' : ''} onClick={() => setGroup(true)}>Group video</button>
+      </div>
+      {group ? (
+        <p className="muted">For big loads: take one slow video walking past the whole group.</p>
+      ) : !n ? (
+        <p className="warn">Enter the head count above to get a photo slot for each animal.</p>
+      ) : (
+        <>
+          <div className={'progress' + (done === n ? ' all' : '')}>{done === n ? `All ${n} animals recorded ✓` : `${done} of ${n} animals recorded`}</div>
+          <ol className="slots">
+            {animals.map((a, i) => (
+              <li key={i} className={a.files.length ? 'ok' : ''}>
+                <span className="no">{i + 1}</span>
+                <input placeholder="Tag, brand or markings" value={a.tag} onChange={(e) => upd(i, { tag: e.target.value })} />
+                <PhotoButton label={a.files.length ? `📷 ${a.files.length} ✓` : '📷'} accept="image/*" onFiles={addTo(i)} small />
+                <PhotoButton label="🎥" accept="video/*" onFiles={addTo(i)} small />
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </div>
+  )
 }

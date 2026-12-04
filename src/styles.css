@@ -103,3 +103,18 @@ a.button.primary { background: var(--green); color: #fff; }
 .haul span { font-size: 14px; opacity: .9; }
 .haul.start { background: var(--green); }
 .haul.end { background: #2f5a45; }
+
+.animals { margin: 8px 0; }
+.progress { font-weight: 700; padding: 8px 10px; border-radius: 10px; background: #fdf0c8; margin-bottom: 6px; }
+.progress.all { background: #d8eedb; }
+.slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.slots li { display: flex; align-items: center; gap: 6px; background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 6px 8px; }
+.slots li.ok { border-color: #6aa77a; }
+.slots .no { font-weight: 700; width: 26px; text-align: center; }
+.slots input { flex: 1; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }
+.slots button.small { margin: 0; padding: 9px 11px; font-size: 16px; }
+figure.animal { margin: 0; position: relative; }
+figure.animal figcaption { position: absolute; left: 4px; bottom: 4px; background: #000a; color: #fff; font-size: 12px; padding: 1px 6px; border-radius: 6px; }
+.slots li { flex-wrap: wrap; }
+.slots input { order: 5; flex: 1 1 100%; }
+.slots li button.small { flex: 1; }
