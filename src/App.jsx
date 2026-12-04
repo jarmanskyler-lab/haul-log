@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
-  db, emptyLoad, saveLoad, addEvent, addMedia, deleteLoad, cleanupOldLoads, getPosition,
-  loadPrice, money, estimateMiles, mapsLink, routeLink, when, where,
-  textFor, smsLink, billingContact,
-  ANIMAL_TYPES, PRIORITIES, DIRECTIONS, YARDS, DOCS, STATES, STATUS, EVENT_LABEL, KEEP_DAYS
+  db, emptyLoad, normalize, saveLoad, addEvent, addMedia, deleteLoad, cleanupOldLoads, getPosition,
+  newStop, newAnimal, newPrice, pickups, drops, stopName, animalsAt, nextStop, herdSummary,
+  priceOf, loadPrice, owed, money, estimateMiles, mapsLink, routeLink, tripLink, when, where,
+  textFor, smsLink, ANIMAL_TYPES, PRIORITIES, DIRECTIONS, YARDS, DOCS, STATES, STATUS, EVENT_LABEL, KEEP_DAYS
 } from './db'
 import { syncNow, backupConfigured, currentUser, sendCode, verifyCode, signOut, restoreAll } from './sync'
+
+const useLoad = (id) => useLiveQuery(async () => (id ? normalize(await db.loads.get(id)) : null), [id])
 
 export default function App() {
   const [view, setView] = useState({ name: 'list' })
   const [tab, setTab] = useState('active')
-  const loads = useLiveQuery(() => db.loads.orderBy('createdAt').reverse().toArray(), [], [])
+  const loads = useLiveQuery(async () => (await db.loads.orderBy('createdAt').reverse().toArray()).map(normalize), [], [])
   const online = useOnline()
   const [syncMsg, setSyncMsg] = useState('')
 
@@ -37,11 +39,11 @@ export default function App() {
       </nav>
       {due.map((l) => (
         <div key={l.id} className="reminder" onClick={() => open(l.id)}>
-          Reminder: {l.animalType}, {l.headCount} hd, every {l.reminderHours} hrs. Tap to check off.
+          Reminder: {herdSummary(l.animals)}, every {l.reminderHours} hrs. Tap to check off.
         </div>
       ))}
       {tab === 'money' ? <Earnings loads={loads} /> : tab === 'backup' ? <Backup /> : <LoadList loads={loads} tab={tab} onOpen={open} />}
-      {['active', 'done'].includes(tab) && <button className="fab" onClick={() => setView({ name: 'new' })}>+ New load</button>}
+      {['active', 'done'].includes(tab) && <button className="fab" onClick={() => setView({ name: 'new' })}>+ New haul</button>}
     </>
   )
 
@@ -74,7 +76,7 @@ function useReminders(loads) {
   const due = loads.filter((l) => {
     const h = parseFloat(l.reminderHours)
     if (!h || !['transit', 'staged'].includes(l.status)) return false
-    const since = l.lastReminderAck || l.pickedUpAt || l.updatedAt || l.createdAt
+    const since = l.lastReminderAck || l.startedAt || l.updatedAt
     return now - since >= h * 36e5
   })
   const told = useRef(new Set())
@@ -83,38 +85,48 @@ function useReminders(loads) {
       if (told.current.has(l.id)) continue
       told.current.add(l.id)
       if ('Notification' in window && Notification.permission === 'granted') {
-        navigator.serviceWorker?.ready.then((r) => r.showNotification('Jarman Livestock reminder', { body: `${l.animalType}, ${l.headCount} hd: every ${l.reminderHours} hrs` }))
+        navigator.serviceWorker?.ready.then((r) => r.showNotification('Jarman Livestock reminder', { body: `${herdSummary(l.animals)}: every ${l.reminderHours} hrs` }))
       }
     }
   }, [due])
   return due
 }
 
+function haulTime(a, b) {
+  if (!a || !b) return ''
+  const m = Math.max(0, Math.round((b - a) / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60)
+  return d ? `${d} day${d > 1 ? 's' : ''} ${h} hr` : h ? `${h} hr ${m % 60} min` : `${m} min`
+}
+
+function routeText(l) {
+  const a = pickups(l)[0], b = drops(l).at(-1)
+  const extra = l.stops.length > 2 ? ` · ${l.stops.length} stops` : ''
+  return `${a?.state || '?'} to ${b?.state || '?'}${extra}`
+}
+
 function LoadList({ loads, tab, onOpen }) {
-  const shown = loads.filter((l) => (tab === 'done' ? ['delivered', 'paid'].includes(l.status) : !['delivered', 'paid'].includes(l.status)))
+  const isDone = (l) => ['delivered', 'paid'].includes(l.status)
+  const shown = loads.filter((l) => (tab === 'done' ? isDone(l) : !isDone(l)))
   const rank = { High: 0, Medium: 1, Low: 2 }
   if (tab === 'active') shown.sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1))
-  if (!shown.length) return <p className="empty">{tab === 'active' ? 'No active loads. Tap + New load to add one.' : 'No finished loads yet.'}</p>
-  return (
-    <ul className="cards">
-      {shown.map((l) => <LoadCard key={l.id} l={l} onOpen={onOpen} />)}
-    </ul>
-  )
+  if (!shown.length) return <p className="empty">{tab === 'active' ? 'No active hauls. Tap + New haul to add one.' : 'No finished hauls yet.'}</p>
+  return <ul className="cards">{shown.map((l) => <LoadCard key={l.id} l={l} onOpen={onOpen} />)}</ul>
 }
 
 function LoadCard({ l, onOpen }) {
   const missing = DOCS.filter((d) => !l.docs?.[d.key]).length
   const thumb = useLiveQuery(() => db.media.where('loadId').equals(l.id).filter((m) => m.kind === 'photo').first(), [l.id])
   const url = useBlobUrl(thumb?.blob)
+  const onRoad = ['transit', 'staged'].includes(l.status) && l.startedAt
   return (
     <li className="card" onClick={() => onOpen(l.id)}>
       {url ? <img src={url} alt="" /> : <div className="noimg">No photo</div>}
       <div className="cardbody">
         <div className="row">
-          <strong>{l.headCount || '?'} hd {l.animalType}</strong>
+          <strong>{herdSummary(l.animals)}</strong>
           <span className={'pill ' + l.status}>{STATUS[l.status]}</span>
         </div>
-        <div className="muted">{l.pickup.state || '?'} to {l.delivery.state || '?'} · {['transit', 'staged'].includes(l.status) && l.pickedUpAt ? `on the road ${haulTime(l.pickedUpAt, Date.now())}` : l.pickup.window || when(l.createdAt)}</div>
+        <div className="muted">{routeText(l)} · {onRoad ? `on the road ${haulTime(l.startedAt, Date.now())}` : pickups(l)[0]?.window || when(l.createdAt)}</div>
         <div className="row small">
           <span className={'prio ' + l.priority}>{l.priority}</span>
           <span>{money(loadPrice(l))}{l.paid ? ' · paid' : ''}</span>
@@ -136,148 +148,200 @@ function useBlobUrl(blob) {
 }
 
 function LoadForm({ id, onDone }) {
-  const existing = useLiveQuery(() => (id ? db.loads.get(id) : null), [id])
+  const existing = useLoad(id)
   const [l, setL] = useState(id ? null : emptyLoad())
-  useEffect(() => { if (existing && !l) setL({ billing: { name: '', phone: '' }, ...existing }) }, [existing])
+  const [qa, setQa] = useState({ n: 1, type: ANIMAL_TYPES[0], from: '', to: '' })
+  useEffect(() => { if (existing && !l) setL(existing) }, [existing])
   if (!l) return null
-  const set = (path, v) => setL((o) => {
-    const n = structuredClone(o); const ks = path.split('.'); let t = n
-    ks.slice(0, -1).forEach((k) => (t = t[k])); t[ks.at(-1)] = v; return n
+  const patch = (p) => setL((o) => ({ ...o, ...p }))
+  const setStop = (sid, p) => setL((o) => ({ ...o, stops: o.stops.map((s) => (s.id === sid ? { ...s, ...p } : s)) }))
+  const setAnimal = (aid, p) => setL((o) => ({ ...o, animals: o.animals.map((a) => (a.id === aid ? { ...a, ...p } : a)) }))
+  const P = pickups(l), D = drops(l)
+  const addStop = (kind) => setL((o) => {
+    const s = newStop(kind)
+    // New pickups go before the first drop; new drops go at the end.
+    const i = kind === 'pickup' ? o.stops.findIndex((x) => x.kind === 'drop') : -1
+    const stops = [...o.stops]; i < 0 ? stops.push(s) : stops.splice(i, 0, s)
+    return { ...o, stops }
   })
-  const est = estimateMiles(l.pickup, l.delivery)
-  const route = routeLink(l.pickup, l.delivery)
-  const here = async (which) => {
-    const p = await getPosition()
-    if (p.lat == null) return alert('Could not get GPS. Check that location is allowed.')
-    set(which + '.lat', p.lat); set(which + '.lng', p.lng)
+  const removeStop = (sid) => setL((o) => ({
+    ...o, stops: o.stops.filter((s) => s.id !== sid),
+    animals: o.animals.map((a) => ({ ...a, from: a.from === sid ? null : a.from, to: a.to === sid ? null : a.to }))
+  }))
+  const move = (sid, d) => setL((o) => {
+    const i = o.stops.findIndex((s) => s.id === sid), j = i + d
+    if (j < 0 || j >= o.stops.length) return o
+    const stops = [...o.stops]; [stops[i], stops[j]] = [stops[j], stops[i]]; return { ...o, stops }
+  })
+  const quickAdd = () => {
+    const n = Math.min(parseInt(qa.n) || 0, 200)
+    const from = qa.from || P[0]?.id, to = qa.to || D[0]?.id
+    patch({ animals: [...l.animals, ...Array.from({ length: n }, () => newAnimal(qa.type, from, to))] })
   }
   const save = async () => { await saveLoad(l); onDone(l.id) }
 
   return (
     <div className="form">
-      <h2>{id ? 'Edit load' : 'New load'}</h2>
-      <fieldset>
-        <legend>Animals</legend>
-        <Select label="Type" value={l.animalType} options={ANIMAL_TYPES} onChange={(v) => set('animalType', v)} />
-        <Field label="Head count" type="number" inputMode="numeric" value={l.headCount} onChange={(v) => set('headCount', v)} />
-        <Area label="Notes" value={l.notes} onChange={(v) => set('notes', v)} placeholder="Example: pen the bulls separate" />
-      </fieldset>
-      {['pickup', 'delivery'].map((w) => (
-        <fieldset key={w}>
-          <legend>{w === 'pickup' ? 'Pickup' : 'Delivery'}</legend>
-          <Field label="Contact name" value={l[w].name} onChange={(v) => set(w + '.name', v)} />
-          <Field label="Phone" type="tel" value={l[w].phone} onChange={(v) => set(w + '.phone', v)} />
-          <Field label="Address or place" value={l[w].address} onChange={(v) => set(w + '.address', v)} />
-          <Select label="State" value={l[w].state} options={['', ...STATES]} onChange={(v) => set(w + '.state', v)} />
-          {w === 'pickup' && <Field label="Pickup window" value={l.pickup.window} onChange={(v) => set('pickup.window', v)} placeholder="ASAP, next 2 weeks, Dec 12" />}
-          <div className="gps">
-            <span>GPS: {where(l[w])}</span>
-            <button type="button" onClick={() => here(w)}>Use where I am</button>
-          </div>
-          {w === 'pickup' && <Area label="Pickup notes" value={l.pickup.notes || ''} onChange={(v) => set('pickup.notes', v)} />}
-          {w === 'delivery' && <Area label="Delivery notes" value={l.delivery.notes || ''} onChange={(v) => set('delivery.notes', v)} />}
-        </fieldset>
+      <h2>{id ? 'Edit haul' : 'New haul'}</h2>
+      <p className="muted">One haul = one trip. Add every pickup and drop, then list the animals.</p>
+
+      {l.stops.map((s, i) => (
+        <StopEditor key={s.id} s={s} n={i + 1} canRemove={l.stops.length > 1}
+          onChange={(p) => setStop(s.id, p)} onRemove={() => removeStop(s.id)} onMove={(d) => move(s.id, d)}
+          prev={l.stops[i - 1]} />
       ))}
+      <div className="actions">
+        <button onClick={() => addStop('pickup')}>+ Add pickup</button>
+        <button onClick={() => addStop('drop')}>+ Add drop</button>
+      </div>
+
       <fieldset>
-        <legend>Billing</legend>
-        <p className="muted">Who gets the bill. Leave blank to bill the delivery contact.</p>
-        <Field label="Name" value={l.billing?.name} onChange={(v) => set('billing.name', v)} />
-        <Field label="Phone" type="tel" value={l.billing?.phone} onChange={(v) => set('billing.phone', v)} />
-      </fieldset>
-      <fieldset>
-        <legend>Price</legend>
-        <div className="seg">
-          <button type="button" className={l.pricing.mode === 'quote' ? 'on' : ''} onClick={() => set('pricing.mode', 'quote')}>Quoted price</button>
-          <button type="button" className={l.pricing.mode === 'rate' ? 'on' : ''} onClick={() => set('pricing.mode', 'rate')}>Rate per mile</button>
+        <legend>Animals ({l.animals.length})</legend>
+        <div className="quickadd">
+          <input type="number" inputMode="numeric" min="1" value={qa.n} onChange={(e) => setQa({ ...qa, n: e.target.value })} />
+          <select value={qa.type} onChange={(e) => setQa({ ...qa, type: e.target.value })}>{ANIMAL_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+          <select value={qa.from || P[0]?.id || ''} onChange={(e) => setQa({ ...qa, from: e.target.value })}>{P.map((s) => <option key={s.id} value={s.id}>On at {stopName(s)}</option>)}</select>
+          <select value={qa.to || D[0]?.id || ''} onChange={(e) => setQa({ ...qa, to: e.target.value })}>{D.map((s) => <option key={s.id} value={s.id}>Off at {stopName(s)}</option>)}</select>
+          <button className="primary" onClick={quickAdd}>Add</button>
         </div>
-        {l.pricing.mode === 'quote' ? (
-          <Field label="Quote ($)" type="number" inputMode="decimal" value={l.pricing.quote} onChange={(v) => set('pricing.quote', v)} />
-        ) : (
-          <>
-            <Field label="Rate ($ per mile)" type="number" inputMode="decimal" value={l.pricing.rate} onChange={(v) => set('pricing.rate', v)} />
-            <Field label="Miles" type="number" inputMode="numeric" value={l.pricing.miles} onChange={(v) => set('pricing.miles', v)} />
-            <div className="hint">
-              {est && <button type="button" onClick={() => set('pricing.miles', String(est))}>Use rough estimate: {est} mi</button>}
-              {route && <a href={route} target="_blank" rel="noreferrer">Check road miles in Maps</a>}
-            </div>
-          </>
+        {l.animals.length > 0 && (
+          <ol className="animal-rows">
+            {l.animals.map((a, i) => (
+              <li key={a.id}>
+                <div className="row">
+                  <b>#{i + 1}</b>
+                  <select value={a.type} onChange={(e) => setAnimal(a.id, { type: e.target.value })}>{ANIMAL_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+                  <button className="small danger" onClick={() => patch({ animals: l.animals.filter((x) => x.id !== a.id) })}>✕</button>
+                </div>
+                <input placeholder="Tag, brand or markings" value={a.tag} onChange={(e) => setAnimal(a.id, { tag: e.target.value })} />
+                <div className="row">
+                  <select value={a.from || ''} onChange={(e) => setAnimal(a.id, { from: e.target.value })}><option value="">On at…</option>{P.map((s) => <option key={s.id} value={s.id}>On at {stopName(s)}</option>)}</select>
+                  <select value={a.to || ''} onChange={(e) => setAnimal(a.id, { to: e.target.value })}><option value="">Off at…</option>{D.map((s) => <option key={s.id} value={s.id}>Off at {stopName(s)}</option>)}</select>
+                </div>
+              </li>
+            ))}
+          </ol>
         )}
-        <div className="total">Load pays: <strong>{money(loadPrice(l))}</strong></div>
+        <Area label="Notes for the whole haul" value={l.notes} onChange={(v) => patch({ notes: v })} placeholder="Example: pen the bulls separate" />
       </fieldset>
+
       <fieldset>
         <legend>Other</legend>
-        <Select label="Priority" value={l.priority} options={PRIORITIES} onChange={(v) => set('priority', v)} />
-        <Select label="Direction" value={l.direction} options={['', ...DIRECTIONS]} onChange={(v) => set('direction', v)} />
-        <Field label="Reminder every (hours)" type="number" inputMode="numeric" value={l.reminderHours} onChange={(v) => set('reminderHours', v)} placeholder="Blank = no reminder. Wet dairy: 12" />
+        <Select label="Priority" value={l.priority} options={PRIORITIES} onChange={(v) => patch({ priority: v })} />
+        <Select label="Direction" value={l.direction} options={['', ...DIRECTIONS]} onChange={(v) => patch({ direction: v })} />
+        <Field label="Reminder every (hours)" type="number" inputMode="numeric" value={l.reminderHours} onChange={(v) => patch({ reminderHours: v })} placeholder="Blank = no reminder. Wet dairy: 12" />
       </fieldset>
       <div className="actions">
-        <button className="primary" onClick={save}>Save load</button>
+        <button className="primary" onClick={save}>Save haul</button>
         <button onClick={() => onDone(id)}>Cancel</button>
       </div>
     </div>
   )
 }
 
+function StopEditor({ s, n, canRemove, onChange, onRemove, onMove, prev }) {
+  const [showPrice, setShowPrice] = useState(priceOf(s.price) != null)
+  const setP = (k, v) => onChange({ price: { ...(s.price || newPrice()), [k]: v } })
+  const here = async () => {
+    const p = await getPosition()
+    if (p.lat == null) return alert('Could not get GPS. Check that location is allowed.')
+    onChange({ lat: p.lat, lng: p.lng })
+  }
+  const est = prev ? estimateMiles(prev, s) : null
+  const route = prev ? routeLink(prev, s) : null
+  return (
+    <fieldset className={'stop ' + s.kind}>
+      <legend>
+        <span>Stop {n}: </span>
+        <select value={s.kind} onChange={(e) => onChange({ kind: e.target.value })}>
+          <option value="pickup">Pickup</option><option value="drop">Drop</option>
+        </select>
+        <span className="tools">
+          <button type="button" className="small" onClick={() => onMove(-1)}>↑</button>
+          <button type="button" className="small" onClick={() => onMove(1)}>↓</button>
+          {canRemove && <button type="button" className="small danger" onClick={onRemove}>✕</button>}
+        </span>
+      </legend>
+      <Field label="Contact name" value={s.name} onChange={(v) => onChange({ name: v })} />
+      <Field label="Phone" type="tel" value={s.phone} onChange={(v) => onChange({ phone: v })} />
+      <Field label="Address or place" value={s.address} onChange={(v) => onChange({ address: v })} />
+      <Select label="State" value={s.state} options={['', ...STATES]} onChange={(v) => onChange({ state: v })} />
+      <Field label={s.kind === 'pickup' ? 'Pickup window' : 'Drop window'} value={s.window} onChange={(v) => onChange({ window: v })} placeholder="ASAP, next 2 weeks, Dec 12" />
+      <div className="gps"><span>GPS: {where(s)}</span><button type="button" onClick={here}>Use where I am</button></div>
+      <Area label="Notes" value={s.notes} onChange={(v) => onChange({ notes: v })} />
+      {!showPrice ? (
+        <button type="button" onClick={() => setShowPrice(true)}>$ Bill this customer</button>
+      ) : (
+        <div className="price">
+          <div className="seg">
+            <button type="button" className={s.price.mode === 'quote' ? 'on' : ''} onClick={() => setP('mode', 'quote')}>Quoted price</button>
+            <button type="button" className={s.price.mode === 'rate' ? 'on' : ''} onClick={() => setP('mode', 'rate')}>Rate per mile</button>
+          </div>
+          {s.price.mode === 'quote' ? (
+            <Field label="Quote ($)" type="number" inputMode="decimal" value={s.price.quote} onChange={(v) => setP('quote', v)} />
+          ) : (
+            <>
+              <Field label="Rate ($ per mile)" type="number" inputMode="decimal" value={s.price.rate} onChange={(v) => setP('rate', v)} />
+              <Field label="Miles" type="number" inputMode="numeric" value={s.price.miles} onChange={(v) => setP('miles', v)} />
+              <div className="hint">
+                {est && <button type="button" onClick={() => setP('miles', String(est))}>Rough estimate from last stop: {est} mi</button>}
+                {route && <a href={route} target="_blank" rel="noreferrer">Check road miles in Maps</a>}
+              </div>
+            </>
+          )}
+          <div className="total">This customer pays: <strong>{money(priceOf(s.price))}</strong></div>
+        </div>
+      )}
+    </fieldset>
+  )
+}
+
 function LoadDetail({ id, onBack, onEdit }) {
-  const l = useLiveQuery(() => db.loads.get(id), [id])
+  const l = useLoad(id)
   const events = useLiveQuery(() => db.events.where('loadId').equals(id).sortBy('at'), [id], [])
   const media = useLiveQuery(() => db.media.where('loadId').equals(id).sortBy('at'), [id], [])
-  const [step, setStep] = useState(null)
-  const [text, setText] = useState(null)
+  const [sheet, setSheet] = useState(null)
   if (!l) return null
-  const price = loadPrice(l)
+  const next = nextStop(l)
+  const remaining = l.stops.filter((s) => !s.doneAt).length
   const reminderDue = parseFloat(l.reminderHours) > 0 && ['transit', 'staged'].includes(l.status)
-
+  const trip = tripLink(l)
   const toggleDoc = (k) => saveLoad({ ...l, docs: { ...l.docs, [k]: !l.docs[k] } })
-  const remove = async () => { if (confirm('Delete this load and all its photos?')) { await deleteLoad(id); onBack() } }
+  const remove = async () => { if (confirm('Delete this haul and all its photos?')) { await deleteLoad(id); onBack() } }
 
   return (
     <div className="detail">
-      <button className="back" onClick={onBack}>‹ All loads</button>
+      <button className="back" onClick={onBack}>‹ All hauls</button>
       <div className="row">
-        <h2>{l.headCount || '?'} hd {l.animalType}</h2>
+        <h2>{herdSummary(l.animals)}</h2>
         <span className={'pill ' + l.status}>{STATUS[l.status]}</span>
       </div>
+      <div className="muted">{routeText(l)}</div>
       {l.notes && <p className="note">{l.notes}</p>}
 
-      {l.status === 'pending' && (
-        <button className="haul start" onClick={() => setStep('pickup')}>
-          <b>Picked up</b><span>Starts the haul · stamps time and place</span>
+      {next ? (
+        <button className={'haul ' + (next.kind === 'pickup' ? 'start' : 'end')} onClick={() => setSheet({ type: 'stop', stop: next })}>
+          <b>{next.kind === 'pickup' ? 'Picked up' : 'Dropped off'}: {stopName(next)}</b>
+          <span>
+            {!l.startedAt ? 'Starts the haul' : remaining === 1 ? 'Ends the haul' : `Stop ${l.stops.indexOf(next) + 1} of ${l.stops.length}`}
+            {l.startedAt ? ` · on the road ${haulTime(l.startedAt, Date.now())}` : ''}
+          </span>
         </button>
-      )}
-      {['transit', 'staged'].includes(l.status) && (
-        <button className="haul end" onClick={() => setStep('delivered')}>
-          <b>Delivered</b><span>Ends the haul · on the road {haulTime(l.pickedUpAt, Date.now())}</span>
-        </button>
-      )}
-      {['delivered', 'paid'].includes(l.status) && l.pickedUpAt && (
-        <div className="muted">Haul took {haulTime(l.pickedUpAt, l.deliveredAt)}</div>
+      ) : (
+        <div className="done-banner">Haul done · took {haulTime(l.startedAt, l.endedAt)}</div>
       )}
       <div className="steps">
         {['transit', 'staged'].includes(l.status) && <>
-          <button onClick={() => setStep('staged')}>Staged</button>
-          <button onClick={() => setStep('handoff')}>Handoff</button>
+          <button onClick={() => setSheet({ type: 'staged' })}>Staged</button>
+          <button onClick={() => setSheet({ type: 'handoff' })}>Handoff</button>
         </>}
-        {l.status === 'delivered' && <button className="primary" onClick={() => setStep('paid')}>Mark paid</button>}
-        <button onClick={() => setStep('note')}>Add photos / note</button>
-      </div>
-      <div className="texts">
-        <span>Quick text:</span>
-        <button disabled={!l.pickup.phone} onClick={() => setText('pickup')}>💬 Pickup</button>
-        <button disabled={!l.delivery.phone} onClick={() => setText('delivery')}>💬 Delivery</button>
-        <button disabled={!billingContact(l).phone} onClick={() => setText('bill')}>💬 Bill</button>
+        <button onClick={() => setSheet({ type: 'note' })}>Add photos / note</button>
+        {trip && <a className="button" href={trip} target="_blank" rel="noreferrer">Whole trip in Maps</a>}
       </div>
       {reminderDue && <button className="ack" onClick={() => saveLoad({ ...l, lastReminderAck: Date.now() })}>Done with {l.reminderHours}-hour check (resets the reminder)</button>}
 
-      <section className="box">
-        <h3>Pickup</h3>
-        <Contact p={l.pickup} />
-        {l.pickup.window && <div className="muted">Window: {l.pickup.window}</div>}
-        {l.pickup.notes && <p className="note">{l.pickup.notes}</p>}
-        <h3>Delivery</h3>
-        <Contact p={l.delivery} />
-        {l.delivery.notes && <p className="note">{l.delivery.notes}</p>}
-      </section>
+      <h3>Stops</h3>
+      {l.stops.map((s, i) => <StopCard key={s.id} l={l} s={s} n={i + 1} setSheet={setSheet} />)}
 
       <section className="box">
         <h3>Paperwork</h3>
@@ -291,9 +355,7 @@ function LoadDetail({ id, onBack, onEdit }) {
 
       <section className="box">
         <h3>Money</h3>
-        <div>{l.pricing.mode === 'rate' ? `${l.pricing.miles || '?'} mi × $${l.pricing.rate || '?'}/mi = ` : 'Quote: '}<strong>{money(price)}</strong></div>
-        {l.billing?.phone && <div className="muted">Bill to {l.billing.name || l.billing.phone}</div>}
-        <div>{l.paid ? `Paid ${when(l.paidAt)}${l.paidBy ? ' by ' + l.paidBy : ''}` : 'Not paid yet'}</div>
+        <div>Haul total: <strong>{money(loadPrice(l))}</strong>{owed(l) ? ` · still owed ${money(owed(l))}` : ''}</div>
         {l.paid && (
           <label className="check">
             <input type="checkbox" checked={!!l.keep} onChange={() => saveLoad({ ...l, keep: !l.keep })} />
@@ -308,31 +370,49 @@ function LoadDetail({ id, onBack, onEdit }) {
       </section>
 
       <div className="actions">
-        <button onClick={onEdit}>Edit load</button>
+        <button onClick={onEdit}>Edit haul</button>
         <button className="danger" onClick={remove}>Delete</button>
       </div>
-      {step && <StepSheet load={l} type={step} onClose={() => setStep(null)} />}
-      {text && <TextSheet load={l} kind={text} onClose={() => setText(null)} />}
+      {sheet?.type === 'stop' && <StopSheet load={l} stop={sheet.stop} onClose={() => setSheet(null)} />}
+      {['staged', 'handoff', 'note'].includes(sheet?.type) && <StepSheet load={l} type={sheet.type} onClose={() => setSheet(null)} />}
+      {sheet?.type === 'text' && <TextSheet load={l} stop={sheet.stop} kind={sheet.kind} onClose={() => setSheet(null)} />}
+      {sheet?.type === 'pay' && <PaySheet load={l} stop={sheet.stop} onClose={() => setSheet(null)} />}
     </div>
   )
 }
 
-function Contact({ p }) {
-  const map = mapsLink(p)
+function StopCard({ l, s, n, setSheet }) {
+  const here = animalsAt(l, s)
+  const price = priceOf(s.price)
+  const map = mapsLink(s)
   return (
-    <div className="contact">
-      <div>{p.name || 'No contact'}{p.state ? ` · ${p.state}` : ''}</div>
-      {p.address && <div className="muted">{p.address}</div>}
-      <div className="links">
-        {p.phone && <a href={`tel:${p.phone}`}>Call {p.phone}</a>}
-        {p.phone && <a href={`sms:${p.phone}`}>Text</a>}
-        {map && <a href={map} target="_blank" rel="noreferrer">Directions</a>}
+    <section className={'box stopcard ' + s.kind + (s.doneAt ? ' done' : '')}>
+      <div className="row">
+        <b>{n}. {s.kind === 'pickup' ? 'Pickup' : 'Drop'}: {stopName(s)}{s.state ? ` · ${s.state}` : ''}</b>
+        {s.doneAt ? <span className="pill paid">✓ {when(s.doneAt)}</span> : s.window ? <span className="pill">{s.window}</span> : null}
       </div>
-    </div>
+      {s.address && <div className="muted">{s.address}</div>}
+      <div className="muted">{here.length} hd {s.kind === 'pickup' ? 'on' : 'off'} here{here.length ? `: ${here.map((a) => '#' + (l.animals.indexOf(a) + 1)).join(', ')}` : ''}</div>
+      {s.notes && <p className="note">{s.notes}</p>}
+      <div className="links">
+        {s.phone && <a href={`tel:${s.phone}`}>Call</a>}
+        {s.phone && <a href="#" onClick={(e) => { e.preventDefault(); setSheet({ type: 'text', stop: s, kind: 'update' }) }}>💬 Text</a>}
+        {map && <a href={map} target="_blank" rel="noreferrer">Directions</a>}
+        {!s.doneAt && <a href="#" onClick={(e) => { e.preventDefault(); setSheet({ type: 'stop', stop: s }) }}>Arrived here</a>}
+      </div>
+      {price != null && (
+        <div className="bill">
+          <span>Bill: <strong>{money(price)}</strong>{s.paid ? ` · paid${s.paidBy ? ' by ' + s.paidBy : ''}` : ''}</span>
+          {s.phone && <button className="small" onClick={() => setSheet({ type: 'text', stop: s, kind: 'bill' })}>💬 Text bill</button>}
+          {!s.paid && <button className="small" onClick={() => setSheet({ type: 'pay', stop: s })}>Mark paid</button>}
+        </div>
+      )}
+    </section>
   )
 }
 
 function Timeline({ load, events, media }) {
+  const stopOf = (sid) => load.stops.find((s) => s.id === sid)
   const items = [
     { at: load.createdAt, kind: 'created' },
     ...events.map((e) => ({ at: e.at, kind: 'event', e })),
@@ -340,8 +420,8 @@ function Timeline({ load, events, media }) {
   ].sort((a, b) => a.at - b.at)
   return (
     <ol className="timeline">
-      {items.map((it, i) => {
-        if (it.kind === 'created') return <li key="c"><b>Load added</b> <span className="muted">{when(it.at)}</span></li>
+      {items.map((it) => {
+        if (it.kind === 'created') return <li key="c"><b>Haul added</b> <span className="muted">{when(it.at)}</span></li>
         if (it.kind === 'media') return (
           <li key={it.m.id}>
             <b>{it.m.kind === 'doc' ? DOCS.find((d) => d.key === it.m.docType)?.label : 'Photo'}</b> <span className="muted">{when(it.at)} · {where(it.m)}</span>
@@ -349,11 +429,12 @@ function Timeline({ load, events, media }) {
           </li>
         )
         const e = it.e
+        const s = stopOf(e.stopId)
         return (
           <li key={e.id}>
-            <b>{EVENT_LABEL[e.type]}</b>{e.yard ? ` at ${e.yard}` : ''} <span className="muted">{when(e.at)} · {where(e)}</span>
+            <b>{EVENT_LABEL[e.type] || e.type}</b>{s ? ` at ${stopName(s)}` : ''}{e.yard ? ` at ${e.yard}` : ''} <span className="muted">{when(e.at)} · {where(e)}</span>
             {e.type === 'handoff' && <div>{e.driverName}{e.driverPhone ? ` (${e.driverPhone})` : ''}: {e.handoffDir === 'in' ? 'took on' : 'handed off'} {[e.headCount && `${e.headCount} hd`, e.handoffWhat].filter(Boolean).join(', ') || 'animals'}</div>}
-            {e.headCount && e.type !== 'handoff' && <div>{e.headCount} hd</div>}
+            {e.animalNos?.length > 0 && <div>Animals {e.animalNos.map((x) => '#' + x).join(', ')}</div>}
             {e.paidBy && <div>Paid by {e.paidBy}</div>}
             {e.notes && <p className="note">{e.notes}</p>}
             <MediaGrid items={media.filter((m) => m.eventId === e.id)} />
@@ -371,15 +452,9 @@ function MediaGrid({ items }) {
 function MediaThumb({ m }) {
   const url = useBlobUrl(m.blob)
   if (!url) return null
-  if (m.animalNo) return (
-    <figure className="animal">
-      {m.kind === 'video' ? <video src={url} controls playsInline /> : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="" /></a>}
-      <figcaption>#{m.animalNo}{m.tag ? ` · ${m.tag}` : ''}</figcaption>
-    </figure>
-  )
-  return m.kind === 'video'
-    ? <video src={url} controls playsInline />
-    : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="" /></a>
+  const inner = m.kind === 'video' ? <video src={url} controls playsInline /> : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="" /></a>
+  if (!m.animalNo) return inner
+  return <figure className="animal">{inner}<figcaption>#{m.animalNo}{m.tag ? ` · ${m.tag}` : ''}</figcaption></figure>
 }
 
 function PhotoButton({ label, accept, onFiles, small }) {
@@ -393,42 +468,117 @@ function PhotoButton({ label, accept, onFiles, small }) {
   )
 }
 
-// One sheet for every step: it stamps time and GPS, and holds photos, video and notes.
-function StepSheet({ load, type, onClose }) {
-  const [f, setF] = useState({ notes: '', headCount: type === 'pickup' ? load.headCount : '', yard: YARDS[0], driverName: '', driverPhone: '', handoffDir: 'out', handoffWhat: '', paidBy: '' })
-  const [files, setFiles] = useState([])
-  const [busy, setBusy] = useState(false)
-  const [animals, setAnimals] = useState([])
+const asFiles = (fs) => fs.map((file) => ({ blob: file, kind: file.type.startsWith('video') ? 'video' : 'photo', at: Date.now() }))
+
+// Arrived at a stop. Pickup: a photo or video of each animal getting on.
+// Drop: check off the animals coming off, with photos. Time and GPS are stamped.
+function StopSheet({ load, stop, onClose }) {
+  const isPickup = stop.kind === 'pickup'
+  const [animals, setAnimals] = useState(() => animalsAt(load, stop).map((a) => ({ ...a, files: [], here: true })))
   const [group, setGroup] = useState(false)
-  const set = (k) => (v) => setF((o) => ({ ...o, [k]: v }))
-  const add = (fs) => setFiles((o) => [...o, ...fs.map((file) => ({ blob: file, kind: file.type.startsWith('video') ? 'video' : 'photo', at: Date.now() }))])
+  const [files, setFiles] = useState([])
+  const [notes, setNotes] = useState('')
+  const [addType, setAddType] = useState(ANIMAL_TYPES[0])
+  const [busy, setBusy] = useState(false)
+  const D = drops(load)
+  const upd = (id, p) => setAnimals((o) => o.map((a) => (a.id === id ? { ...a, ...p } : a)))
+  const no = (a) => { const i = load.animals.findIndex((x) => x.id === a.id); return i >= 0 ? i + 1 : load.animals.length + animals.filter((x) => x.isNew).indexOf(a) + 1 }
+  const addOne = () => setAnimals((o) => [...o, { ...newAnimal(addType, stop.id, D[0]?.id), files: [], here: true, isNew: true }])
+  const done = animals.filter((a) => a.files.length).length
 
   const save = async () => {
-    if (type === 'pickup' && !group) {
-      const missing = animals.map((a, i) => (a.files.length ? null : i + 1)).filter(Boolean)
-      if (missing.length && !confirm(`No photo or video yet for animal ${missing.join(', ')}. Save anyway?`)) return
+    const here = animals.filter((a) => a.here)
+    if (isPickup && !group) {
+      const missing = here.filter((a) => !a.files.length).map(no)
+      if (missing.length && !confirm(`No photo or video yet for animal ${missing.map((x) => '#' + x).join(', ')}. Save anyway?`)) return
     }
-    if (type === 'pickup' && group && !files.length && !confirm('No group video or photo yet. Save anyway?')) return
+    if (isPickup && group && !files.length && !confirm('No group video or photo yet. Save anyway?')) return
     setBusy(true)
-    const fields = { notes: f.notes }
-    if (type === 'pickup' || type === 'delivered') fields.headCount = f.headCount
-    if (type === 'staged') Object.assign(fields, { yard: f.yard, headCount: f.headCount })
-    if (type === 'handoff') Object.assign(fields, { driverName: f.driverName, driverPhone: f.driverPhone, handoffDir: f.handoffDir, handoffWhat: f.handoffWhat, headCount: f.headCount })
-    if (type === 'paid') fields.paidBy = f.paidBy
-    // Each photo keeps the moment it was taken; the step's GPS fix is shared with them.
     const pos = await getPosition()
-    const animalFiles = type === 'pickup' && !group
-      ? animals.flatMap((a, i) => a.files.map((x) => ({ ...x, animalNo: i + 1, tag: a.tag })))
-      : []
-    if (type === 'pickup') fields.animals = group ? null : animals.map((a, i) => ({ no: i + 1, tag: a.tag, count: a.files.length }))
-    await addEvent(load, type, fields, [...animalFiles, ...files].map((x) => ({ ...x, ...pos })))
-    if (type === 'pickup') await saveLoad({ ...(await db.loads.get(load.id)), pickedUpAt: Date.now() })
-    if (type === 'delivered') await saveLoad({ ...(await db.loads.get(load.id)), deliveredAt: Date.now() })
+    const now = Date.now()
+    const animalFiles = here.flatMap((a) => a.files.map((f) => ({ ...f, animalId: a.id, animalNo: no(a), tag: a.tag })))
+    await addEvent(load, isPickup ? 'pickup' : 'drop', { stopId: stop.id, notes, animalNos: here.map(no) }, [...animalFiles, ...files], pos)
+    const strip = ({ files, here, isNew, ...a }) => a
+    const changed = new Map(animals.map((a) => [a.id, a]))
+    const kept = load.animals.map((a) => {
+      const c = changed.get(a.id)
+      if (!c) return a
+      return { ...strip(c), [isPickup ? 'onAt' : 'offAt']: c.here ? now : a[isPickup ? 'onAt' : 'offAt'] }
+    })
+    const added = animals.filter((a) => a.isNew).map((a) => ({ ...strip(a), onAt: now }))
+    await saveLoad({ ...load, animals: [...kept, ...added], stops: load.stops.map((s) => (s.id === stop.id ? { ...s, doneAt: now, arrivedLat: pos.lat, arrivedLng: pos.lng } : s)) })
     if ('Notification' in window && Notification.permission === 'default' && parseFloat(load.reminderHours) > 0) Notification.requestPermission()
     onClose()
   }
 
-  const title = { pickup: 'Picked up', staged: 'Staged at a yard', handoff: 'Handoff with another driver', delivered: 'Delivered', paid: 'Mark paid', note: 'Add photos or a note' }[type]
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <h2>{isPickup ? 'Picked up' : 'Dropped off'}: {stopName(stop)}</h2>
+        <p className="muted">Time, date and GPS location are saved automatically.</p>
+        {isPickup && (
+          <div className="seg">
+            <button type="button" className={!group ? 'on' : ''} onClick={() => setGroup(false)}>Each animal</button>
+            <button type="button" className={group ? 'on' : ''} onClick={() => setGroup(true)}>Group video</button>
+          </div>
+        )}
+        {isPickup && group ? (
+          <p className="muted">For big loads: take one slow video walking past the whole group.</p>
+        ) : (
+          <>
+            {isPickup && <div className={'progress' + (animals.length && done === animals.length ? ' all' : '')}>{animals.length ? (done === animals.length ? `All ${animals.length} animals recorded ✓` : `${done} of ${animals.length} animals recorded`) : 'Add each animal getting on here'}</div>}
+            {!isPickup && <p>Check the animals coming off here. Photos are optional.</p>}
+            <ol className="slots">
+              {animals.map((a) => (
+                <li key={a.id} className={(isPickup ? a.files.length : a.here) ? 'ok' : ''}>
+                  {!isPickup && <input type="checkbox" className="here" checked={a.here} onChange={() => upd(a.id, { here: !a.here })} />}
+                  <span className="no">#{no(a)}</span>
+                  <span className="type">{a.type}</span>
+                  <PhotoButton label={a.files.length ? `📷 ${a.files.length} ✓` : '📷'} accept="image/*" onFiles={(fs) => upd(a.id, { files: [...a.files, ...asFiles(fs)] })} small />
+                  <PhotoButton label="🎥" accept="video/*" onFiles={(fs) => upd(a.id, { files: [...a.files, ...asFiles(fs)] })} small />
+                  <input className="tag" placeholder="Tag, brand or markings" value={a.tag} onChange={(e) => upd(a.id, { tag: e.target.value })} />
+                </li>
+              ))}
+            </ol>
+            {isPickup && (
+              <div className="quickadd">
+                <select value={addType} onChange={(e) => setAddType(e.target.value)}>{ANIMAL_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+                <button onClick={addOne}>+ Add animal here</button>
+              </div>
+            )}
+          </>
+        )}
+        <div className="capture">
+          <PhotoButton label={isPickup && group ? '🎥 Group video' : '📷 Photo of the group'} accept={isPickup && group ? 'video/*' : 'image/*,video/*'} onFiles={(fs) => setFiles((o) => [...o, ...asFiles(fs)])} />
+        </div>
+        {files.length > 0 && <div className="muted">{files.length} group photo/video added</div>}
+        <Area label="Notes" value={notes} onChange={setNotes} placeholder="How the animals look, anything worth noting" />
+        <div className="actions">
+          <button className="primary" disabled={busy} onClick={save}>{busy ? 'Getting GPS…' : 'Save'}</button>
+          <button onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Staged at a yard, handoff with another driver, or extra photos / notes.
+function StepSheet({ load, type, onClose }) {
+  const [f, setF] = useState({ notes: '', headCount: '', yard: YARDS[0], driverName: '', driverPhone: '', handoffDir: 'out', handoffWhat: '' })
+  const [files, setFiles] = useState([])
+  const [busy, setBusy] = useState(false)
+  const set = (k) => (v) => setF((o) => ({ ...o, [k]: v }))
+  const save = async () => {
+    setBusy(true)
+    const fields = { notes: f.notes }
+    if (type === 'staged') Object.assign(fields, { yard: f.yard, headCount: f.headCount })
+    if (type === 'handoff') Object.assign(fields, { driverName: f.driverName, driverPhone: f.driverPhone, handoffDir: f.handoffDir, handoffWhat: f.handoffWhat, headCount: f.headCount })
+    await addEvent(load, type, fields, files)
+    if (type === 'staged') await saveLoad({ ...load, stagedAt: Date.now() })
+    else await saveLoad({ ...load })
+    onClose()
+  }
+  const title = { staged: 'Staged at a yard', handoff: 'Handoff with another driver', note: 'Add photos or a note' }[type]
   return (
     <div className="sheet-bg" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
@@ -442,22 +592,14 @@ function StepSheet({ load, type, onClose }) {
           </div>
           <Field label="Other driver" value={f.driverName} onChange={set('driverName')} />
           <Field label="Their phone" type="tel" value={f.driverPhone} onChange={set('driverPhone')} />
-          <Field label="Which animals" value={f.handoffWhat} onChange={set('handoffWhat')} placeholder="Example: 2 rodeo bulls" />
+          <Field label="Which animals" value={f.handoffWhat} onChange={set('handoffWhat')} placeholder="Example: #3 and #4, rodeo bulls" />
         </>}
-        {['pickup', 'staged', 'handoff', 'delivered'].includes(type) && <Field label="Head count" type="number" inputMode="numeric" value={f.headCount} onChange={set('headCount')} />}
-        {type === 'paid' && <>
-          <div className="total">Load pays: <strong>{money(loadPrice(load))}</strong></div>
-          <Field label="Who paid" value={f.paidBy} onChange={set('paidBy')} placeholder="Name, check #, etc." />
-        </>}
-        {type === 'pickup' && <AnimalCapture count={f.headCount} animals={animals} setAnimals={setAnimals} group={group} setGroup={setGroup} />}
-        {type !== 'paid' && (type !== 'pickup' || group) && (
-          <div className="capture">
-            <PhotoButton label="📷 Take photo" accept="image/*" onFiles={add} />
-            <PhotoButton label="🎥 Take video" accept="video/*" onFiles={add} />
-          </div>
-        )}
+        {type !== 'note' && <Field label="Head count" type="number" inputMode="numeric" value={f.headCount} onChange={set('headCount')} />}
+        <div className="capture">
+          <PhotoButton label="📷 Take photo" accept="image/*" onFiles={(fs) => setFiles((o) => [...o, ...asFiles(fs)])} />
+          <PhotoButton label="🎥 Take video" accept="video/*" onFiles={(fs) => setFiles((o) => [...o, ...asFiles(fs)])} />
+        </div>
         {files.length > 0 && <div className="muted">{files.length} photo/video added</div>}
-        {type === 'pickup' && !group && <PhotoButton label="＋ Extra photo or video of the whole load" accept="image/*,video/*" onFiles={add} />}
         <Area label="Notes" value={f.notes} onChange={set('notes')} placeholder="How the animals look, anything worth noting" />
         <div className="actions">
           <button className="primary" disabled={busy} onClick={save}>{busy ? 'Getting GPS…' : 'Save'}</button>
@@ -468,52 +610,81 @@ function StepSheet({ load, type, onClose }) {
   )
 }
 
-function Earnings({ loads }) {
-  const rows = useMemo(() => {
-    const m = new Map()
-    for (const l of loads) {
-      const d = new Date(l.paidAt || l.updatedAt || l.createdAt)
-      const k = d.toLocaleString('en-US', { month: 'long', year: 'numeric' })
-      const r = m.get(k) || { k, loads: 0, miles: 0, earned: 0, paid: 0 }
-      if (!['delivered', 'paid'].includes(l.status)) continue
-      const p = loadPrice(l) || 0
-      r.loads++; r.miles += parseFloat(l.pricing.miles) || 0; r.earned += p; if (l.paid) r.paid += p
-      m.set(k, r)
-    }
-    return [...m.values()]
-  }, [loads])
-  const unpaid = loads.filter((l) => l.status === 'delivered' && !l.paid)
-  const weekAgo = Date.now() - 7 * 864e5
-  const week = loads.filter((l) => l.paid && l.paidAt > weekAgo).reduce((s, l) => s + (loadPrice(l) || 0), 0)
+function PaySheet({ load, stop, onClose }) {
+  const [paidBy, setPaidBy] = useState(stop.name || '')
+  const save = async () => {
+    const now = Date.now()
+    await addEvent(load, 'paid', { stopId: stop.id, paidBy }, [])
+    await saveLoad({ ...load, stops: load.stops.map((s) => (s.id === stop.id ? { ...s, paid: true, paidBy, paidAt: now } : s)) })
+    onClose()
+  }
   return (
-    <div className="earn">
-      <div className="tiles">
-        <div><span>Paid last 7 days</span><strong>{money(week)}</strong></div>
-        <div><span>Still owed</span><strong>{money(unpaid.reduce((s, l) => s + (loadPrice(l) || 0), 0))}</strong></div>
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <h2>Mark paid: {stopName(stop)}</h2>
+        <div className="total">Amount: <strong>{money(priceOf(stop.price))}</strong></div>
+        <Field label="Who paid" value={paidBy} onChange={setPaidBy} placeholder="Name, check #, etc." />
+        <div className="actions">
+          <button className="primary" onClick={save}>Mark paid</button>
+          <button onClick={onClose}>Cancel</button>
+        </div>
       </div>
-      <table>
-        <thead><tr><th>Month</th><th>Loads</th><th>Miles</th><th>Earned</th><th>Paid</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.k}><td>{r.k}</td><td>{r.loads}</td><td>{r.miles.toLocaleString()}</td><td>{money(r.earned)}</td><td>{money(r.paid)}</td></tr>)}</tbody>
-      </table>
-      {!rows.length && <p className="empty">Delivered loads show up here.</p>}
-      <p className="muted">Paid loads clear out {KEEP_DAYS} days after they're paid, unless marked Keep.</p>
     </div>
   )
 }
 
-function Field({ label, onChange, ...rest }) {
-  return <label className="field"><span>{label}</span><input {...rest} value={rest.value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>
-}
-function Area({ label, onChange, ...rest }) {
-  return <label className="field"><span>{label}</span><textarea rows={3} {...rest} value={rest.value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>
-}
-function Select({ label, value, options, onChange }) {
+function TextSheet({ load, stop, kind, onClose }) {
+  const [body, setBody] = useState(() => textFor(kind, load, stop))
   return (
-    <label className="field"><span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => <option key={o} value={o}>{o || 'Choose…'}</option>)}
-      </select>
-    </label>
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <h2>{kind === 'bill' ? 'Text the bill' : 'Text ' + stopName(stop)}</h2>
+        <p className="muted">To {stop.name || 'contact'} · {stop.phone}. Change the words if you want.</p>
+        <label className="field"><textarea rows={7} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+        <div className="actions">
+          <a className="button primary" href={smsLink(stop.phone, body)} onClick={() => setTimeout(onClose, 300)}>Send text</a>
+          <button onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Earnings({ loads }) {
+  const stops = loads.flatMap((l) => l.stops.filter((s) => priceOf(s.price) != null).map((s) => ({ ...s, l })))
+  const rows = useMemo(() => {
+    const m = new Map()
+    for (const l of loads) {
+      if (!l.endedAt) continue
+      const k = new Date(l.endedAt).toLocaleString('en-US', { month: 'long', year: 'numeric' })
+      const r = m.get(k) || { k, hauls: 0, head: 0, earned: 0, paid: 0 }
+      r.hauls++; r.head += l.animals.length; r.earned += loadPrice(l) || 0; r.paid += (loadPrice(l) || 0) - owed(l)
+      m.set(k, r)
+    }
+    return [...m.values()]
+  }, [loads])
+  const weekAgo = Date.now() - 7 * 864e5
+  const week = stops.filter((s) => s.paid && s.paidAt > weekAgo).reduce((t, s) => t + priceOf(s.price), 0)
+  const unpaid = stops.filter((s) => !s.paid && s.l.endedAt)
+  return (
+    <div className="earn">
+      <div className="tiles">
+        <div><span>Paid last 7 days</span><strong>{money(week)}</strong></div>
+        <div><span>Still owed</span><strong>{money(unpaid.reduce((t, s) => t + priceOf(s.price), 0))}</strong></div>
+      </div>
+      {unpaid.length > 0 && (
+        <section className="box">
+          <h3>Who still owes</h3>
+          {unpaid.map((s) => <div key={s.id} className="row"><span>{stopName(s)}</span><strong>{money(priceOf(s.price))}</strong></div>)}
+        </section>
+      )}
+      <table>
+        <thead><tr><th>Month</th><th>Hauls</th><th>Head</th><th>Earned</th><th>Paid</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.k}><td>{r.k}</td><td>{r.hauls}</td><td>{r.head}</td><td>{money(r.earned)}</td><td>{money(r.paid)}</td></tr>)}</tbody>
+      </table>
+      {!rows.length && <p className="empty">Finished hauls show up here.</p>}
+      <p className="muted">Paid hauls clear out {KEEP_DAYS} days after the last customer pays, unless marked Keep.</p>
+    </div>
   )
 }
 
@@ -553,65 +724,18 @@ function Backup() {
   )
 }
 
-function TextSheet({ load, kind, onClose }) {
-  const to = kind === 'pickup' ? load.pickup : kind === 'delivery' ? load.delivery : billingContact(load)
-  const [body, setBody] = useState(() => textFor(kind, load))
-  const title = { pickup: 'Text pickup contact', delivery: 'Text delivery contact', bill: 'Text the bill' }[kind]
-  return (
-    <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <h2>{title}</h2>
-        <p className="muted">To {to.name || 'contact'} · {to.phone}. Change the words if you want.</p>
-        <label className="field"><textarea rows={7} value={body} onChange={(e) => setBody(e.target.value)} /></label>
-        <div className="actions">
-          <a className="button primary" href={smsLink(to.phone, body)} onClick={() => setTimeout(onClose, 300)}>Send text</a>
-          <button onClick={onClose}>Cancel</button>
-        </div>
-      </div>
-    </div>
-  )
+function Field({ label, onChange, ...rest }) {
+  return <label className="field"><span>{label}</span><input {...rest} value={rest.value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>
 }
-
-function haulTime(a, b) {
-  if (!a || !b) return ''
-  const m = Math.max(0, Math.round((b - a) / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60)
-  return d ? `${d} day${d > 1 ? 's' : ''} ${h} hr` : h ? `${h} hr ${m % 60} min` : `${m} min`
+function Area({ label, onChange, ...rest }) {
+  return <label className="field"><span>{label}</span><textarea rows={3} {...rest} value={rest.value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>
 }
-
-// At pickup: one slot per head, each needs a photo or video before the haul starts.
-function AnimalCapture({ count, animals, setAnimals, group, setGroup }) {
-  const n = Math.min(Math.max(parseInt(count) || 0, 0), 100)
-  useEffect(() => {
-    setAnimals((old) => Array.from({ length: n }, (_, i) => old[i] || { tag: '', files: [] }))
-  }, [n])
-  const upd = (i, patch) => setAnimals((old) => old.map((a, j) => (j === i ? { ...a, ...patch } : a)))
-  const addTo = (i) => (fs) => upd(i, { files: [...animals[i].files, ...fs.map((file) => ({ blob: file, kind: file.type.startsWith('video') ? 'video' : 'photo', at: Date.now() }))] })
-  const done = animals.filter((a) => a.files.length).length
+function Select({ label, value, options, onChange }) {
   return (
-    <div className="animals">
-      <div className="seg">
-        <button type="button" className={!group ? 'on' : ''} onClick={() => setGroup(false)}>Each animal</button>
-        <button type="button" className={group ? 'on' : ''} onClick={() => setGroup(true)}>Group video</button>
-      </div>
-      {group ? (
-        <p className="muted">For big loads: take one slow video walking past the whole group.</p>
-      ) : !n ? (
-        <p className="warn">Enter the head count above to get a photo slot for each animal.</p>
-      ) : (
-        <>
-          <div className={'progress' + (done === n ? ' all' : '')}>{done === n ? `All ${n} animals recorded ✓` : `${done} of ${n} animals recorded`}</div>
-          <ol className="slots">
-            {animals.map((a, i) => (
-              <li key={i} className={a.files.length ? 'ok' : ''}>
-                <span className="no">{i + 1}</span>
-                <input placeholder="Tag, brand or markings" value={a.tag} onChange={(e) => upd(i, { tag: e.target.value })} />
-                <PhotoButton label={a.files.length ? `📷 ${a.files.length} ✓` : '📷'} accept="image/*" onFiles={addTo(i)} small />
-                <PhotoButton label="🎥" accept="video/*" onFiles={addTo(i)} small />
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
-    </div>
+    <label className="field"><span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => <option key={o} value={o}>{o || 'Choose…'}</option>)}
+      </select>
+    </label>
   )
 }
