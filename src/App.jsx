@@ -47,7 +47,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <h1 onClick={() => setView({ name: 'list' })}><small>Steve Jarman</small>Livestock Transportation</h1>
+        <div className="brand" onClick={() => setView({ name: 'list' })}><img src={import.meta.env.BASE_URL + 'mark-cream.svg'} alt="JH" /><h1><small>Steve Jarman</small>Livestock Transportation</h1></div>
         <span className={'net ' + (online ? 'up' : 'down')}>{online ? 'Online' : 'No signal, saving on phone'}</span>
       </header>
       {syncMsg && view.name === 'list' && <div className="sync">{syncMsg}</div>}

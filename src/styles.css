@@ -1,5 +1,5 @@
 :root {
-  --green: #1f3a2e; --green2: #2f5a45; --tan: #f4f1ea; --gold: #d9a441; --ink: #1d1d1b;
+  --green: #8b1a1a; --green2: #6e1414; --tan: #f5efe3; --gold: #d9a441; --ink: #1d1d1b;
   --muted: #6b6a64; --line: #ddd8cc; --red: #b3412f; --card: #fff;
   font: 17px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--ink); background: var(--tan);
@@ -10,9 +10,11 @@ button, input, select, textarea { font: inherit; }
 .app { max-width: 640px; margin: 0 auto; min-height: 100vh; padding-bottom: 90px; }
 header { position: sticky; top: 0; z-index: 5; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top)); }
 header h1 { margin: 0; font-size: 18px; line-height: 1.15; cursor: pointer; }
-header h1 small { display: block; font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+header h1 small { display: block; font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: #f5efe3cc; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand img { width: 38px; height: 38px; }
 .net { font-size: 13px; padding: 3px 9px; border-radius: 99px; }
-.net.up { background: var(--green2); }
+.net.up { background: #ffffff26; }
 .net.down { background: var(--gold); color: var(--ink); }
 main { padding: 12px; }
 h2 { margin: 6px 0 10px; font-size: 22px; }
@@ -37,9 +39,9 @@ h3 { margin: 14px 0 6px; font-size: 17px; }
 .prio.High { color: var(--red); font-weight: 600; } .prio.Low { color: var(--muted); }
 .warn { color: var(--red); font-weight: 600; }
 
-.fab { position: fixed; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--gold); color: var(--ink); border: 0; padding: 15px 28px; border-radius: 99px; font-size: 18px; font-weight: 700; box-shadow: 0 3px 10px #0004; }
+.fab { position: fixed; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--green); color: #fff; border: 0; padding: 15px 28px; border-radius: 99px; font-size: 18px; font-weight: 700; box-shadow: 0 3px 10px #0004; }
 .reminder { background: var(--gold); padding: 12px; border-radius: 12px; margin-bottom: 10px; font-weight: 600; }
-.sync { background: #e2ece5; padding: 6px 16px; font-size: 14px; }
+.sync { background: #efe3d3; padding: 6px 16px; font-size: 14px; }
 
 .form fieldset, .box { background: #fff; border: 0; border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; box-shadow: 0 1px 3px #0001; }
 legend { font-weight: 700; padding: 0; float: left; width: 100%; margin-bottom: 6px; }
