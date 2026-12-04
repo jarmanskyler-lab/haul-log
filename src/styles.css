@@ -97,3 +97,9 @@ th:first-child, td:first-child { text-align: left; }
 .texts button { flex: 1; padding: 12px 6px; }
 a.button { flex: 1; min-width: 120px; padding: 13px; border-radius: 10px; text-align: center; text-decoration: none; }
 a.button.primary { background: var(--green); color: #fff; }
+
+.haul { width: 100%; display: grid; gap: 2px; padding: 18px 14px; margin: 10px 0 6px; border: 0; border-radius: 16px; color: #fff; text-align: center; box-shadow: 0 2px 6px #0003; }
+.haul b { font-size: 24px; }
+.haul span { font-size: 14px; opacity: .9; }
+.haul.start { background: var(--green); }
+.haul.end { background: #2f5a45; }

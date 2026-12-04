@@ -114,7 +114,7 @@ function LoadCard({ l, onOpen }) {
           <strong>{l.headCount || '?'} hd {l.animalType}</strong>
           <span className={'pill ' + l.status}>{STATUS[l.status]}</span>
         </div>
-        <div className="muted">{l.pickup.state || '?'} to {l.delivery.state || '?'} · {l.pickup.window || when(l.createdAt)}</div>
+        <div className="muted">{l.pickup.state || '?'} to {l.delivery.state || '?'} · {['transit', 'staged'].includes(l.status) && l.pickedUpAt ? `on the road ${haulTime(l.pickedUpAt, Date.now())}` : l.pickup.window || when(l.createdAt)}</div>
         <div className="row small">
           <span className={'prio ' + l.priority}>{l.priority}</span>
           <span>{money(loadPrice(l))}{l.paid ? ' · paid' : ''}</span>
@@ -240,12 +240,23 @@ function LoadDetail({ id, onBack, onEdit }) {
       </div>
       {l.notes && <p className="note">{l.notes}</p>}
 
+      {l.status === 'pending' && (
+        <button className="haul start" onClick={() => setStep('pickup')}>
+          <b>Picked up</b><span>Starts the haul · stamps time and place</span>
+        </button>
+      )}
+      {['transit', 'staged'].includes(l.status) && (
+        <button className="haul end" onClick={() => setStep('delivered')}>
+          <b>Delivered</b><span>Ends the haul · on the road {haulTime(l.pickedUpAt, Date.now())}</span>
+        </button>
+      )}
+      {['delivered', 'paid'].includes(l.status) && l.pickedUpAt && (
+        <div className="muted">Haul took {haulTime(l.pickedUpAt, l.deliveredAt)}</div>
+      )}
       <div className="steps">
-        {l.status === 'pending' && <button className="primary" onClick={() => setStep('pickup')}>Picked up</button>}
         {['transit', 'staged'].includes(l.status) && <>
           <button onClick={() => setStep('staged')}>Staged</button>
           <button onClick={() => setStep('handoff')}>Handoff</button>
-          <button className="primary" onClick={() => setStep('delivered')}>Delivered</button>
         </>}
         {l.status === 'delivered' && <button className="primary" onClick={() => setStep('paid')}>Mark paid</button>}
         <button onClick={() => setStep('note')}>Add photos / note</button>
@@ -395,6 +406,7 @@ function StepSheet({ load, type, onClose }) {
     const pos = await getPosition()
     await addEvent(load, type, fields, files.map((x) => ({ ...x, ...pos })))
     if (type === 'pickup') await saveLoad({ ...(await db.loads.get(load.id)), pickedUpAt: Date.now() })
+    if (type === 'delivered') await saveLoad({ ...(await db.loads.get(load.id)), deliveredAt: Date.now() })
     if ('Notification' in window && Notification.permission === 'default' && parseFloat(load.reminderHours) > 0) Notification.requestPermission()
     onClose()
   }
@@ -539,4 +551,10 @@ function TextSheet({ load, kind, onClose }) {
       </div>
     </div>
   )
+}
+
+function haulTime(a, b) {
+  if (!a || !b) return ''
+  const m = Math.max(0, Math.round((b - a) / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60)
+  return d ? `${d} day${d > 1 ? 's' : ''} ${h} hr` : h ? `${h} hr ${m % 60} min` : `${m} min`
 }
