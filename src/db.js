@@ -65,6 +65,7 @@ export function emptyLoad() {
     direction: '',
     pickup: { name: '', phone: '', address: '', state: '', window: '', lat: null, lng: null },
     delivery: { name: '', phone: '', address: '', state: '', lat: null, lng: null },
+    billing: { name: '', phone: '' },
     notes: '',
     pricing: { mode: 'quote', quote: '', rate: '', miles: '' },
     docs: { bos: false, health: false, brand: false },
@@ -178,3 +179,36 @@ export function routeLink(a, b) {
 export const when = (t) =>
   t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
 export const where = (o) => (o?.lat != null ? `${o.lat.toFixed(4)}, ${o.lng.toFixed(4)}` : 'No GPS')
+
+export const BUSINESS = 'Steve Jarman Livestock Transportation'
+const first = (n) => (n || '').trim().split(/\s+/)[0] || 'there'
+const hd = (l) => `${l.headCount || ''} hd ${l.animalType}`.trim()
+const time = () => new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+
+// Ready-made texts. He can change the words before sending.
+export function textFor(kind, l) {
+  const sign = `\n- Steve, ${BUSINESS}`
+  if (kind === 'pickup') {
+    const p = l.pickup
+    return l.status === 'pending'
+      ? `Hi ${first(p.name)}, this is Steve with ${BUSINESS}. I'm on my way to pick up the ${hd(l)}${p.window ? ` (${p.window})` : ''}. I'll text when I'm close.${sign}`
+      : `Hi ${first(p.name)}, picked up ${hd(l)} ${time()}. All loaded and headed out. Thanks!${sign}`
+  }
+  if (kind === 'delivery') {
+    const d = l.delivery
+    if (['delivered', 'paid'].includes(l.status)) return `Hi ${first(d.name)}, delivered ${hd(l)} ${time()}. Thanks for the business!${sign}`
+    if (l.status === 'pending') return `Hi ${first(d.name)}, this is Steve with ${BUSINESS}. I'm scheduled to haul ${hd(l)} to you${l.pickup.state ? ` from ${l.pickup.state}` : ''}. I'll keep you posted.${sign}`
+    return `Hi ${first(d.name)}, I have your ${hd(l)} loaded and on the way. I'll text when I'm close.${sign}`
+  }
+  const b = billingContact(l)
+  const p = l.pricing || {}
+  const calc = p.mode === 'rate' && p.rate && p.miles ? `${Number(p.miles).toLocaleString()} mi x $${p.rate}/mi = ` : ''
+  const route = [l.pickup.state, l.delivery.state].filter(Boolean).join(' to ')
+  const done = ['delivered', 'paid'].includes(l.status) ? ', delivered' : ''
+  return `Hi ${first(b.name)}, here's the bill for hauling ${hd(l)}${route ? `, ${route}` : ''}${done}.\n${calc}${money(loadPrice(l))}\nThank you!${sign}`
+}
+
+// The bill goes to the billing contact, or the delivery contact if none is set.
+export const billingContact = (l) => (l.billing?.phone ? l.billing : l.delivery)
+
+export const smsLink = (phone, body) => `sms:${(phone || '').replace(/[^\d+]/g, '')}?body=${encodeURIComponent(body)}`

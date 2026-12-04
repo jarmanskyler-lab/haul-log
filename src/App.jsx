@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import {
   db, emptyLoad, saveLoad, addEvent, addMedia, deleteLoad, cleanupOldLoads, getPosition,
   loadPrice, money, estimateMiles, mapsLink, routeLink, when, where,
+  textFor, smsLink, billingContact,
   ANIMAL_TYPES, PRIORITIES, DIRECTIONS, YARDS, DOCS, STATES, STATUS, EVENT_LABEL, KEEP_DAYS
 } from './db'
 import { syncNow, backupConfigured, currentUser, sendCode, verifyCode, signOut, restoreAll } from './sync'
@@ -137,7 +138,7 @@ function useBlobUrl(blob) {
 function LoadForm({ id, onDone }) {
   const existing = useLiveQuery(() => (id ? db.loads.get(id) : null), [id])
   const [l, setL] = useState(id ? null : emptyLoad())
-  useEffect(() => { if (existing && !l) setL(existing) }, [existing])
+  useEffect(() => { if (existing && !l) setL({ billing: { name: '', phone: '' }, ...existing }) }, [existing])
   if (!l) return null
   const set = (path, v) => setL((o) => {
     const n = structuredClone(o); const ks = path.split('.'); let t = n
@@ -178,6 +179,12 @@ function LoadForm({ id, onDone }) {
         </fieldset>
       ))}
       <fieldset>
+        <legend>Billing</legend>
+        <p className="muted">Who gets the bill. Leave blank to bill the delivery contact.</p>
+        <Field label="Name" value={l.billing?.name} onChange={(v) => set('billing.name', v)} />
+        <Field label="Phone" type="tel" value={l.billing?.phone} onChange={(v) => set('billing.phone', v)} />
+      </fieldset>
+      <fieldset>
         <legend>Price</legend>
         <div className="seg">
           <button type="button" className={l.pricing.mode === 'quote' ? 'on' : ''} onClick={() => set('pricing.mode', 'quote')}>Quoted price</button>
@@ -216,6 +223,7 @@ function LoadDetail({ id, onBack, onEdit }) {
   const events = useLiveQuery(() => db.events.where('loadId').equals(id).sortBy('at'), [id], [])
   const media = useLiveQuery(() => db.media.where('loadId').equals(id).sortBy('at'), [id], [])
   const [step, setStep] = useState(null)
+  const [text, setText] = useState(null)
   if (!l) return null
   const price = loadPrice(l)
   const reminderDue = parseFloat(l.reminderHours) > 0 && ['transit', 'staged'].includes(l.status)
@@ -242,6 +250,12 @@ function LoadDetail({ id, onBack, onEdit }) {
         {l.status === 'delivered' && <button className="primary" onClick={() => setStep('paid')}>Mark paid</button>}
         <button onClick={() => setStep('note')}>Add photos / note</button>
       </div>
+      <div className="texts">
+        <span>Quick text:</span>
+        <button disabled={!l.pickup.phone} onClick={() => setText('pickup')}>💬 Pickup</button>
+        <button disabled={!l.delivery.phone} onClick={() => setText('delivery')}>💬 Delivery</button>
+        <button disabled={!billingContact(l).phone} onClick={() => setText('bill')}>💬 Bill</button>
+      </div>
       {reminderDue && <button className="ack" onClick={() => saveLoad({ ...l, lastReminderAck: Date.now() })}>Done with {l.reminderHours}-hour check (resets the reminder)</button>}
 
       <section className="box">
@@ -267,6 +281,7 @@ function LoadDetail({ id, onBack, onEdit }) {
       <section className="box">
         <h3>Money</h3>
         <div>{l.pricing.mode === 'rate' ? `${l.pricing.miles || '?'} mi × $${l.pricing.rate || '?'}/mi = ` : 'Quote: '}<strong>{money(price)}</strong></div>
+        {l.billing?.phone && <div className="muted">Bill to {l.billing.name || l.billing.phone}</div>}
         <div>{l.paid ? `Paid ${when(l.paidAt)}${l.paidBy ? ' by ' + l.paidBy : ''}` : 'Not paid yet'}</div>
         {l.paid && (
           <label className="check">
@@ -286,6 +301,7 @@ function LoadDetail({ id, onBack, onEdit }) {
         <button className="danger" onClick={remove}>Delete</button>
       </div>
       {step && <StepSheet load={l} type={step} onClose={() => setStep(null)} />}
+      {text && <TextSheet load={l} kind={text} onClose={() => setText(null)} />}
     </div>
   )
 }
@@ -502,6 +518,25 @@ function Backup() {
         </>}
       </>}
       {msg && <p className="note">{msg}</p>}
+    </div>
+  )
+}
+
+function TextSheet({ load, kind, onClose }) {
+  const to = kind === 'pickup' ? load.pickup : kind === 'delivery' ? load.delivery : billingContact(load)
+  const [body, setBody] = useState(() => textFor(kind, load))
+  const title = { pickup: 'Text pickup contact', delivery: 'Text delivery contact', bill: 'Text the bill' }[kind]
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <h2>{title}</h2>
+        <p className="muted">To {to.name || 'contact'} · {to.phone}. Change the words if you want.</p>
+        <label className="field"><textarea rows={7} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+        <div className="actions">
+          <a className="button primary" href={smsLink(to.phone, body)} onClick={() => setTimeout(onClose, 300)}>Send text</a>
+          <button onClick={onClose}>Cancel</button>
+        </div>
+      </div>
     </div>
   )
 }

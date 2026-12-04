@@ -91,3 +91,9 @@ a { color: var(--green2); font-weight: 600; }
 table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 14px; overflow: hidden; font-size: 14px; }
 th, td { padding: 8px; text-align: right; border-bottom: 1px solid #f0ece2; }
 th:first-child, td:first-child { text-align: left; }
+
+.texts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+.texts span { font-size: 14px; color: var(--muted); width: 100%; }
+.texts button { flex: 1; padding: 12px 6px; }
+a.button { flex: 1; min-width: 120px; padding: 13px; border-radius: 10px; text-align: center; text-decoration: none; }
+a.button.primary { background: var(--green); color: #fff; }
