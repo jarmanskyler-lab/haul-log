@@ -192,9 +192,9 @@ function AnimalFields({ x, set }) {
   return <>
     <Field label="Tag / ID" value={x.tag} onChange={set('tag')} autoCapitalize="characters" />
     <div className="label">Sex</div>
-    <Chips options={SEXES} value={x.sex} onChange={set('sex')} />
+    <div className="chipgrid sex"><Chips options={SEXES} value={x.sex} onChange={set('sex')} /></div>
     <div className="label">Color</div>
-    <Chips options={colors} value={x.color} onChange={set('color')} small />
+    <div className="chipgrid color"><Chips options={colors} value={x.color} onChange={set('color')} /></div>
     <Area label="Notes (tap the mic on your keyboard to talk)" value={x.notes} onChange={set('notes')} />
     <label className="check"><input type="checkbox" checked={!!x.milk} onChange={() => set('milk')(!x.milk)} /> Needs milking (reminds every 12 hours)</label>
   </>

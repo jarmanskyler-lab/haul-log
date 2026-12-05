@@ -281,3 +281,8 @@ header h1 small { color: var(--green); }
 .box.inner, .textcard pre.preview-text, .note { background: #f6f8f7; }
 .dock { background: linear-gradient(#ffffff00, #fff 30%); }
 .chips.recent button { background: #f3f4f6; }
+.chipgrid .chips { display: grid; gap: 6px; }
+.chipgrid.sex .chips { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.chipgrid.color .chips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.chipgrid .chips button { padding: 12px 2px; font-size: 15px; min-width: 0; white-space: normal; line-height: 1.15; }
+.chipgrid.color .chips button:last-child:nth-child(7) { grid-column: span 2; }

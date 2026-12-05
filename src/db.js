@@ -19,7 +19,7 @@ db.version(2).stores({ loads: 'id, kind, status, createdAt, paidAt, synced' })
 export const uid = () => crypto.randomUUID()
 
 export const SEXES = ['Bull', 'Cow', 'Pair', 'Heifer', 'Steer', 'Calf'] // a pair (cow with calf) is one entry and one on the bill
-export const COLORS = ['Black', 'Red', 'Hereford', 'Baldy', 'White', 'Grey', 'Black and white']
+export const COLORS = ['Black', 'Red', 'Hereford', 'Baldy', 'White', 'Gray', 'Black and white']
 export const needsMilking = (a) => !!a.milk || a.type === 'Dairy - wet' // older records used a type list
 export const YARDS = ['WA - Home base', 'UT - Staging']
 export const DOCS = [
