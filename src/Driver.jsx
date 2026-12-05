@@ -460,7 +460,8 @@ export function RouteEditor({ animals, from, pickup, recent: recentIn, onDone, a
       </>}
       {groups.map((g) => (
         <PriceRow key={g.key} label={mode === 'one' ? `Price for ${animals.length} head` : `Price · to ${contactLabel(g.to)} · ${g.animals.length} head`}
-          n={g.animals.length} v={prices[g.key] || {}} pickup={pickup} from={from} to={g.to} onChange={(v) => setPrices((o) => ({ ...o, [g.key]: v }))} />
+          n={g.animals.length} v={prices[g.key] || {}} pickup={pickup} from={from} to={g.to} onChange={(v) => setPrices((o) => ({ ...o, [g.key]: v }))}
+          patch={(x) => setPrices((o) => ({ ...o, [g.key]: { ...(o[g.key] || {}), ...x } }))} />
       ))}
       {!applyRef && <button className="primary wide" onClick={apply}>Save</button>}
       {picking && (
@@ -503,7 +504,7 @@ function AssignSheet({ a, cur, used, recent, onSave, onClose }) {
   )
 }
 
-function PriceRow({ label, n, v, onChange, pickup, from, to }) {
+function PriceRow({ label, n, v, onChange, patch, pickup, from, to }) {
   const set = (k) => (x) => onChange({ ...v, [k]: x })
   const [looking, setLooking] = useState(false)
   const toKey = placeKey(to)
@@ -513,8 +514,9 @@ function PriceRow({ label, n, v, onChange, pickup, from, to }) {
     setLooking(true)
     const mi = await roadMiles(pickup, from, to)
     setLooking(false)
-    if (mi) onChange({ ...v, pm: 'Per mile', miles: String(mi), auto: true })
-    else if (force) onChange({ ...v, pm: 'Per mile', autoFail: true })
+    // patch, not onChange: the rate may have been typed while the lookup ran.
+    if (mi) patch({ miles: String(mi), auto: true, autoFail: false })
+    else if (force) patch({ autoFail: true })
   }
   useEffect(() => { if (v.pm === 'Per mile') figure(false) }, [v.pm, toKey])
   return (
