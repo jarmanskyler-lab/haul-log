@@ -392,3 +392,4 @@ button.outline { color: var(--green); }
 .rrow .tm { font-size: 13px; color: #9ca3af; }
 .rtop .chev { color: #9ca3af; font-size: 22px; line-height: 1; }
 .erase { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 12px; }
+.route button.link { display: block; margin: 10px 0; }

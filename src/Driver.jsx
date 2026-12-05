@@ -58,6 +58,14 @@ function TruckHome({ animals, pickups }) {
   const startLoading = (st) => { db.meta.put({ key: 'pendingStart', value: st }); setStartOpen(false); openCam('image/*') }
   const [planOpen, setPlanOpen] = useState(false)
   const [pastView, setPastView] = useState(null)
+  useEffect(() => {
+    db.meta.get('askDrop').then((r) => {
+      if (!r?.value) return
+      db.meta.delete('askDrop')
+      const p = pmap[r.value]
+      if (p && truck.some((a) => a.pickupId === p.id && !hasContact(a.to))) setDetails({ p, step: 'to' })
+    })
+  }, [pickups.length])
   const [stopView, setStopView] = useState(null)
 
   return (
@@ -466,6 +474,8 @@ function Loading({ pickup, animals }) {
     await saveDraft()
     const count = (await all('animal')).filter((a) => a.pickupId === pickup.id).length
     if (!count) { await deletePickup(pickup); return }
+    // Animal info only while loading; where they're going is asked right after.
+    await db.meta.put({ key: 'askDrop', value: pickup.id })
     await put({ ...pickup, closedAt: Date.now(), stage: 'done' })
     await addEvent(pickup.id, 'pickup', { pickupId: pickup.id, tripId: pickup.tripId, count })
   }
@@ -559,7 +569,7 @@ function AnimalCard({ title, animal, blobs, onChange, onPhoto, onVideo, onRemove
           {blobs.map((b, i) => <BlobThumb key={i} blob={b} onRemove={() => onRemovePhoto(i)} />)}
           <button type="button" className="addphoto" onClick={onPhoto}>＋<br />Photo</button>
         </div>
-        <AnimalFields x={animal} set={set} onVideo={onVideo} going />
+        <AnimalFields x={animal} set={set} onVideo={onVideo} />
         <div className="actions">{footer}</div>
       </div>
     </div>
@@ -628,13 +638,13 @@ function DetailsSheet({ pickup, animals, step0 = 'from', onClose }) {
   const apply = useRef(null)
   const saveAll = async () => { await put({ ...pickup, from }); await apply.current?.() }
   const i = STEPS.indexOf(step)
-  const back = () => (i > 0 ? setStep(STEPS[i - 1]) : onClose())
+  const back = () => (i > STEPS.indexOf(step0) ? setStep(STEPS[i - 1]) : onClose())
   const next = async () => { await saveAll(); setStep(STEPS[i + 1]) }
   if (step === 'texts') return <PickupTextsSheet pickupId={pickup.id} onClose={onClose} />
   const titles = { from: 'Who from?', to: 'Where to?', price: 'Price' }
   return (
     <Sheet full title={titles[step]} onClose={back}>
-      <p className="muted">{animals.length} head · step {i + 1} of 3</p>
+      <p className="muted">{animals.length} head · loaded at {pickupPlace(pickup) || contactLabel(pickup.from)}</p>
       {step === 'from' && <>
         <ContactInput label="Picked up from" value={from} onChange={setFrom} recent={recent}
           billTo={{ checked: payer === 'pickup', onToggle: () => setPayer(payer === 'pickup' ? 'delivery' : 'pickup') }} />
