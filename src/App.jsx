@@ -5,6 +5,7 @@ import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync,
 import { Field } from './ui'
 import Truck, { ConfirmDelete } from './Driver'
 import Office from './Office'
+import Places from './Places'
 
 const B = import.meta.env.BASE_URL
 const TABS = [
@@ -129,6 +130,7 @@ function NamePrompt({ onDone }) {
 
 function Account({ user }) {
   const [msg, setMsg] = useState('')
+  const [placesOpen, setPlacesOpen] = useState(false)
   const pending = useLiveQuery(async () => (await db.loads.where('synced').equals(0).count()) + (await db.events.where('synced').equals(0).count()) + (await db.media.where('synced').equals(0).count()), [], 0)
   const last = useLiveQuery(() => db.meta.get('lastSync'), [])
   const old = useLiveQuery(() => db.loads.filter((r) => !r.kind).toArray(), [], [])
@@ -145,6 +147,9 @@ function Account({ user }) {
   }
   const run = async () => { setMsg('Syncing…'); try { setMsg((await syncNow()) || 'Up to date.') } catch (e) { setMsg(e.message) } }
   return (
+    <>
+    <button className="primary big wide" onClick={() => setPlacesOpen(true)}>📍 Places</button>
+    {placesOpen && <Places onClose={() => setPlacesOpen(false)} />}
     <div className="box">
       <h3>Account and sync</h3>
       {backupConfigured() ? <>
@@ -164,6 +169,7 @@ function Account({ user }) {
       {msg && <p className="note">{msg}</p>}
       <EraseAll setMsg={setMsg} />
     </div>
+    </>
   )
 }
 

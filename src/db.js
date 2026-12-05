@@ -355,7 +355,8 @@ export function getPosition() {
 }
 const placeStr = (x) => (x?.lat != null ? `${x.lat},${x.lng}` : [x?.address, x?.city, x?.state].filter(Boolean).join(', '))
 export function mapsLink(p) {
-  const q = placeStr(p)
+  if (p?.mapUrl && !p?.address && p?.lat == null) return p.mapUrl
+  const q = p?.lat != null && !p?.address ? `${p.lat},${p.lng}` : placeStr(p)
   if (!q) return null
   // Directions from where the phone is now, in Google Maps (opens the app if it's installed).
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}&travelmode=driving`
@@ -437,6 +438,7 @@ async function findPlace(c) {
 }
 // Map spot for a contact's town/address, remembered on the phone so it's looked up once.
 export async function geocode(c) {
+  if (c?.lat != null && c?.lng != null) return { lat: c.lat, lng: c.lng }
   const key = 'geo:' + placeQuery(c).toLowerCase()
   if (key === 'geo:') return null
   const hit = await db.meta.get(key)
@@ -458,4 +460,59 @@ export async function roadMiles(pickup, from, to) {
     const m = j.routes?.[0]?.distance
     return m ? Math.round(m / 1609.344) : null
   } catch { return null }
+}
+
+// Saved places: ranches, sale barns, yards. One record each, shared with the other phone.
+export const savePlace = (who, notes = '', id) => put({ id: id || uid(), kind: 'place', createdAt: Date.now(), by: whoAmI, who: { ...who }, notes })
+
+// One paste box: a text, a contact card, an address or a map pin, sorted into the fields.
+const STATE_NAMES = { alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', idaho: 'ID', montana: 'MT', nevada: 'NV', oregon: 'OR', utah: 'UT', washington: 'WA', wyoming: 'WY', nebraska: 'NE', 'new mexico': 'NM', texas: 'TX', kansas: 'KS', oklahoma: 'OK', 'south dakota': 'SD', 'north dakota': 'ND', minnesota: 'MN', iowa: 'IA', missouri: 'MO' }
+const STATE_RE = new RegExp(`^(?:(.*?\\d+[^,]*),\\s*)?([A-Za-z .'-]+?),?\\s+(${[...STATES, ...Object.keys(STATE_NAMES)].join('|')})\\.?(?:\\s+\\d{5}(?:-\\d{4})?)?(?:,?\\s*(?:USA|United States))?$`, 'i')
+// "Hey it's Bob at Smith Ranch" → "Smith Ranch"; "This is Carl Jones" → "Carl Jones".
+const BIZ = /((?:[A-Z0-9][\w'&.-]*\s+){0,4}(?:Ranch|Ranches|Cattle|Cattle Co\.?|Farms?|Barn|Feedlot|Feeders|Livestock|Dairy|Auction|Sale Yard|Stockyards?|Land & Cattle|Angus|Hereford))\b/
+function cleanName(l) {
+  const biz = l.match(BIZ)?.[1]
+  if (biz) return biz.trim()
+  return l.replace(/^(hey|hi|hello|yo)\b[,!\s]*/i, '').replace(/^(this is|it'?s|its|i'?m|im|my name is)\s+/i, '').replace(/[,.!]+$/, '').trim()
+}
+export function parseContactText(raw) {
+  const out = {}
+  let text = (raw || '').replace(/\r/g, '').trim()
+  if (!text) return out
+  // vCard (shared contact)
+  if (/BEGIN:VCARD/i.test(text)) {
+    const get = (k) => (text.match(new RegExp('^' + k + '[^:\\n]*:(.*)$', 'im')) || [])[1]?.trim()
+    if (get('FN')) out.name = get('FN')
+    if (get('ORG')) out.name = get('ORG').replace(/;+$/, '') || out.name
+    if (get('TEL')) out.phone = get('TEL')
+    const adr = get('ADR')
+    if (adr) { const p = adr.split(';'); out.address = p[2] || ''; out.city = p[3] || ''; out.state = (p[4] || '').toUpperCase().slice(0, 2) }
+    return out
+  }
+  // Map links and bare coordinates
+  const url = text.match(/https?:\/\/\S+/)?.[0]
+  const ll = (url && (url.match(/[@=](-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)/) || url.match(/[?&](?:q|ll|daddr|destination)=(-?\d{1,3}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i)))
+    || text.match(/(-?\d{1,3}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/)
+  if (ll) { out.lat = parseFloat(ll[1]); out.lng = parseFloat(ll[2]) }
+  if (url) {
+    if (!ll) out.mapUrl = url
+    const q = url.match(/[?&](?:q|daddr|destination)=([^&]+)/i)?.[1] || url.match(/\/place\/([^/@]+)/)?.[1]
+    if (q && !/^-?\d/.test(decodeURIComponent(q))) text += '\n' + decodeURIComponent(q.replace(/\+/g, ' '))
+    text = text.replace(url, '')
+  }
+  const phone = text.match(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/)
+  if (phone) { out.phone = phone[0].replace(/^\+?1[\s.-]?/, ''); text = text.replace(phone[0], '\n') }
+  const lines = text.split(/\n|(?<=\d{5}(?:-\d{4})?)\s*,?\s*/).flatMap((l) => l.split(/\s*[|•]\s*/)).map((l) => l.replace(/^(name|phone|cell|address|addr|ranch|location|loc)\s*[:-]\s*/i, '').trim()).filter((l) => l && !/^-?\d{1,3}\.\d+,/.test(l))
+  for (const l of lines) {
+    // "Burley, ID 83318" / "Burley ID" / "123 Main St, Burley, Idaho 83318"
+    const m = l.match(STATE_RE)
+    const st = m && (STATES.includes(m[3].toUpperCase()) ? m[3].toUpperCase() : STATE_NAMES[m[3].toLowerCase()])
+    if (m && st && !out.city) { if (m[1] && !out.address) out.address = m[1].trim(); out.city = (m[2].trim().match(/((?:[A-Z][A-Za-z.'-]*\s*){1,3})$/)?.[1] || m[2]).trim(); out.state = st
+      const before = m[2].trim().slice(0, -out.city.length).replace(/[^A-Za-z]+$/, '')
+      if (before && !out.name && !m[1]) out.name = cleanName(before)
+      continue }
+    if (/^\d+\s+\S+/.test(l) && !out.address) { out.address = l.replace(/,\s*$/, ''); continue }
+    if (!out.name && /[A-Za-z]/.test(l) && !/@/.test(l)) out.name = cleanName(l)
+  }
+  return out
 }

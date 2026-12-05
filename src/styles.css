@@ -496,3 +496,15 @@ button.unload:disabled { opacity: .4; }
 .moverow { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 14px 0 4px; flex: none; }
 .moverow button.small { padding: 6px 12px; font-size: 14px; }
 .moverow button.small { flex: none; }
+/* paste box + places */
+.paste-link { display: block; font-size: 14px; margin: 2px 0 6px; }
+.pastebox textarea { width: 100%; box-sizing: border-box; border: 2px dashed #9cc9b0; border-radius: 12px; padding: 10px; font: inherit; font-size: 15px; background: #f6fbf8; }
+.pastebox { margin-bottom: 8px; }
+.placelist { list-style: none; padding: 0; margin: 10px 0; }
+.placelist li { display: flex; align-items: center; gap: 8px; padding: 9px 2px; border-top: 1px solid #e5e7eb; cursor: pointer; }
+.placelist li:first-child { border-top: 0; }
+.placelist li > div { flex: 1; min-width: 0; }
+.placelist .star { color: var(--green); font-size: 18px; }
+.placelist .chev { color: #9ca3af; font-size: 20px; }
+.pnote { font-size: 13px; color: #92400e; background: #fffbeb; border-radius: 8px; padding: 2px 8px; margin-top: 3px; display: inline-block; }
+.pnote.big { font-size: 15px; padding: 8px 10px; display: block; }

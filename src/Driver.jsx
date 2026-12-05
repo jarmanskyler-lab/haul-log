@@ -4,10 +4,11 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareFiles, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, HOME_GPS, endTrip, planPickup, geocode, milesBetween, undoDelivery, placeAt, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, HOME_GPS, endTrip, planPickup, geocode, milesBetween, savePlace, undoDelivery, placeAt, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
+import Places from './Places'
 
 // ---------- Truck tab ----------
 export default function Truck() {
@@ -210,11 +211,28 @@ function LoadStart({ planned, onStart, onClose }) {
 function PlanSheet({ onClose }) {
   const recent = useRecentContacts()
   const [from, setFrom] = useState(emptyContact())
+  const saved = useLiveQuery(() => all('place'), [], []).sort((a, b) => contactLabel(a.who).localeCompare(contactLabel(b.who)))
+  const [allOpen, setAllOpen] = useState(false)
+  const [keep, setKeep] = useState(true)
   return (
     <Sheet full title="Add stop" onClose={onClose}>
+      {saved.length > 0 && <>
+        <div className="label">Your places</div>
+        <ul className="placelist">
+          {saved.slice(0, 5).map((p) => (
+            <li key={p.id} onClick={async () => { await planPickup(p.who); onClose() }}>
+              <div><b>{contactLabel(p.who)}</b><div className="muted small">{[cityState(p.who), p.who.phone].filter(Boolean).join(' · ')}</div></div><span className="star">＋</span>
+            </li>
+          ))}
+        </ul>
+        {saved.length > 5 && <button className="link" onClick={() => setAllOpen(true)}>All places ›</button>}
+        <div className="label">Or a new one</div>
+      </>}
       <ContactInput label="Ranch / who" value={from} onChange={setFrom} recent={recent} />
+      <label className="check"><input type="checkbox" checked={keep} onChange={() => setKeep(!keep)} /> Save to my places</label>
+      {allOpen && <Places onClose={() => setAllOpen(false)} onPick={async (w) => { await planPickup(w); onClose() }} />}
       <div className="dock-static">
-        <button className="primary big wide" disabled={!hasContact(from)} onClick={async () => { await planPickup(from); onClose() }}>Save</button>
+        <button className="primary big wide" disabled={!hasContact(from)} onClick={async () => { await planPickup(from); if (keep) await savePlace(from); onClose() }}>Save</button>
       </div>
     </Sheet>
   )

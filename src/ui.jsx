@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, STATES, contactKey, contactLabel, hasContact, hasPhoto, mediaBlob, emptyContact, cityState } from './db'
+import { db, STATES, parseContactText, placeAt, contactKey, contactLabel, hasContact, hasPhoto, mediaBlob, emptyContact, cityState } from './db'
 import { fetchBlob } from './sync'
 
 export function Field({ label, onChange, ...rest }) {
@@ -148,6 +148,7 @@ export function ContactInput({ label, value, onChange, recent = [], showPlace = 
           {billTo && <label className="billto"><input type="checkbox" checked={billTo.checked} onChange={billTo.onToggle} /> Bill to</label>}
         </div>
       )}
+      <PasteBox onFill={(x) => onChange({ ...v, ...x })} />
       <div className="typeahead">
         <Field label="Name" value={v.name} autoCapitalize="words" autoComplete="off"
           onFocus={() => setFocus(true)} onBlur={() => setTimeout(() => setFocus(false), 150)}
@@ -176,10 +177,11 @@ export function ContactInput({ label, value, onChange, recent = [], showPlace = 
 // Everyone they've dealt with, most recent first, for one-tap picking.
 export function useRecentContacts() {
   return useLiveQuery(async () => {
-    const recs = await db.loads.orderBy('createdAt').reverse().limit(400).toArray()
+    const places = await db.loads.where('kind').equals('place').toArray()
+    const recs = [...places, ...(await db.loads.orderBy('createdAt').reverse().limit(400).toArray())]
     const seen = new Map()
     for (const r of recs) {
-      for (const c of [r.to, r.from, r.payerOther, r.trailer?.payer]) {
+      for (const c of [r.who, r.to, r.from, r.payerOther, r.trailer?.payer]) {
         if (!hasContact(c)) continue
         // Same name in two towns (two "Jones Cattle") stays as two.
         const k = contactKey(c) + '|' + cityState(c).toLowerCase()
@@ -188,4 +190,30 @@ export function useRecentContacts() {
     }
     return [...seen.values()]
   }, [], [])
+}
+
+// Paste a text, contact card, address or map pin; it fills in the boxes.
+function PasteBox({ onFill }) {
+  const [open, setOpen] = useState(false)
+  const [txt, setTxt] = useState('')
+  const [msg, setMsg] = useState('')
+  const go = async (t) => {
+    setTxt(t)
+    const x = parseContactText(t)
+    if (!Object.keys(x).length) return setMsg('')
+    if (x.phone) x.phone = fmtPhone(x.phone)
+    if (x.name) x.name = capWords(x.name)
+    if (x.city) x.city = capWords(x.city.toLowerCase())
+    onFill(x)
+    const got = [x.name && 'name', x.phone && 'phone', x.address && 'address', x.city && 'town', x.lat != null && 'map pin', x.mapUrl && 'map link'].filter(Boolean)
+    setMsg('Filled in: ' + got.join(', ') + '. Check it below.')
+    if (x.lat != null && !x.city) { const t2 = await placeAt(x); if (t2?.city) onFill({ ...x, city: t2.city, state: t2.state }) }
+  }
+  if (!open) return <button type="button" className="link paste-link" onClick={() => setOpen(true)}>📋 Paste a text, contact or map pin</button>
+  return (
+    <div className="pastebox">
+      <textarea autoFocus rows={3} placeholder="Paste anything here: a text with the name and number, an address, or a Google/Apple Maps pin" value={txt} onChange={(e) => go(e.target.value)} />
+      {msg && <div className="muted small">{msg}</div>}
+    </div>
+  )
 }
