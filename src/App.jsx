@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, cleanup, setWhoAmI, removeRecord, when, hasPhoto, migratePhotos } from './db'
+import { db, cleanup, setWhoAmI, removeRecord, when, hasPhoto, migratePhotos, autoEndTrip } from './db'
 import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync, supabase, fetchBlob } from './sync'
 import { Field } from './ui'
 import Truck from './Driver'
@@ -22,6 +22,12 @@ export default function App() {
   const [user, setUser] = useState(undefined)
 
   const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const go = () => { if (document.visibilityState === 'visible') autoEndTrip().catch(() => {}) }
+    go(); const id = setInterval(go, 5 * 60e3)
+    document.addEventListener('visibilitychange', go)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', go) }
+  }, [])
   useEffect(() => { migratePhotos().catch(() => {}).finally(() => { setReady(true); cleanup() }) }, [])
   useEffect(() => {
     if (!backupConfigured()) return setUser(null)

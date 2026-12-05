@@ -80,7 +80,6 @@ function TruckHome({ animals, pickups }) {
           onDeliver={c.g ? () => setDeliver(c.g) : null} />
       ))}
       {truck.length > 0 && <button className="link-btn" onClick={() => setNoteOpen(true)}>＋ Note</button>}
-      {!truck.length && openTrip && <EndTripLink trip={openTrip} />}
 
       <div className="dock">
         <button className="bigplus" onClick={() => setStartOpen(true)}><span>＋</span><b>Load animals</b></button>

@@ -273,8 +273,7 @@ function TripSheet({ t, animals, pickups, onClose }) {
         })}
         {t.endedAt
           ? <li className="home"><b>Back in {HOME}</b> <span className="muted">{when(t.endedAt)}</span></li>
-          : <li className="home"><button className="primary" disabled={live > 0} onClick={async () => { await endTrip(t); onClose() }}>Back in {HOME} · end trip</button>
-            {live > 0 && <div className="muted small">{live} head still on the truck.</div>}</li>}
+          : <li className="home"><span className="muted">Ends by itself once the truck is empty and you're back in {HOME}.</span></li>}
       </ol>
       {editFrom && <PickupEdit p={editFrom} onClose={() => setEditFrom(null)} />}
     </Sheet>

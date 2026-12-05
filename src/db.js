@@ -101,13 +101,33 @@ export const onTruck = (animals) => animals.filter((a) => a.pickedUpAt && !a.del
 export async function currentTrip() {
   const trips = await all('trip')
   const open = trips.filter((t) => !t.endedAt).sort((a, b) => b.startedAt - a.startedAt)[0]
-  if (open) return open
+  if (open) {
+    // Empty for over a day and nobody opened the app at home: close it at its last stop.
+    const animals = await all('animal')
+    const empty = !animals.some((a) => a.tripId === open.id && a.pickedUpAt && !a.deliveredAt)
+    const last = lastStop(open, animals)
+    if (!(empty && animals.some((a) => a.tripId === open.id) && Date.now() - last > 24 * 36e5)) return open
+    await put({ ...open, endedAt: last })
+  }
   return put({ id: uid(), kind: 'trip', startedAt: Date.now(), endedAt: null, createdAt: Date.now(), trailer: { amount: '', payer: emptyContact(), paid: false } })
 }
 // A trip runs from home (Ellensburg) back to home. It stays open after the truck
 // empties, until someone taps "Back in Ellensburg".
 export const HOME = 'Ellensburg'
 export async function closeTripIfEmpty() {}
+const HOME_GPS = { lat: 46.9965, lng: -120.5478 }
+const lastStop = (t, animals) => Math.max(t.startedAt, ...animals.filter((a) => a.tripId === t.id).map((a) => a.deliveredAt || a.pickedUpAt || 0))
+// Ends the trip by itself: truck empty and the phone within 15 miles of Ellensburg.
+// Phones only let a web app check while it's open, so it runs on open and every few minutes.
+export async function autoEndTrip() {
+  const t = (await all('trip')).find((x) => !x.endedAt)
+  if (!t) return
+  const animals = await all('animal')
+  if (animals.some((a) => a.tripId === t.id && a.pickedUpAt && !a.deliveredAt)) return
+  if (!animals.some((a) => a.tripId === t.id)) return
+  const pos = await getPosition().catch(() => null)
+  if (pos?.lat != null && crowMiles(pos, HOME_GPS) < 15) await put({ ...t, endedAt: Date.now(), endLat: pos.lat, endLng: pos.lng })
+}
 export async function endTrip(t) {
   const pos = await getPosition().catch(() => null)
   await put({ ...t, endedAt: Date.now(), endLat: pos?.lat ?? null, endLng: pos?.lng ?? null })
