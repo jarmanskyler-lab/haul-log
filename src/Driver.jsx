@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareFiles, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, planPickup, geocode, milesBetween, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, planPickup, geocode, milesBetween, undoDelivery, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -317,10 +317,32 @@ function StopSheet({ s, groups, pmap, onUnload, onLoad, onEdit, onClose }) {
         <button className="primary big wide" onClick={() => onUnload(g)}>Unload</button>
       </>}
       <button className={g ? 'outline wide' : 'primary big wide'} onClick={() => onLoad({ plannedId: s.planned?.id, from: s.who })}>＋ Load animals here</button>
-      {s.planned && <ConfirmDelete label="Remove stop" what={`the stop at ${contactLabel(s.who)}`} onDelete={async () => { await removeRecord(s.planned.id); onClose() }} />}
+      <StopEdit who={s.who} onSave={async (c) => {
+        if (s.planned) await put({ ...s.planned, from: c })
+        if (g) await putMany(g.animals.map((a) => ({ ...a, to: { ...c } })))
+        onClose()
+      }} />
+      <ConfirmDelete label="Delete stop" what={g ? `${contactLabel(s.who)} (the ${g.animals.length} head go to "No drop yet")` : contactLabel(s.who)} onDelete={async () => {
+        if (s.planned) await removeRecord(s.planned.id)
+        if (g) await putMany(g.animals.map((a) => ({ ...a, to: emptyContact() })))
+        onClose()
+      }} />
       {price && g && <Sheet title={`Price · ${contactLabel(s.who)}`} onClose={() => setPrice(false)}>
         <RouteEditor part="price" animals={g.animals} from={pmap[g.animals[0].pickupId]?.from} pickup={pmap[g.animals[0].pickupId]} onDone={() => setPrice(false)} />
       </Sheet>}
+    </Sheet>
+  )
+}
+
+// Edit a stop's name, phone and town.
+function StopEdit({ who, onSave }) {
+  const [open, setOpen] = useState(false)
+  const [c, setC] = useState(who || emptyContact())
+  if (!open) return <button className="outline wide" onClick={() => setOpen(true)}>Edit stop</button>
+  return (
+    <Sheet full title="Edit stop" onClose={() => setOpen(false)}>
+      <ContactInput label="Ranch / who" value={c} onChange={setC} />
+      <div className="dock-static"><button className="primary big wide" disabled={!hasContact(c)} onClick={() => onSave(c)}>Save</button></div>
     </Sheet>
   )
 }
@@ -333,6 +355,16 @@ function PastStopSheet({ s, animals, onEdit, onClose }) {
       <p className="muted">{[s.place, when(s.at)].filter(Boolean).join(' · ')} · {s.plus ? `${list.length} loaded` : `${list.length} unloaded`}</p>
       <ul className="loadlist">{list.map((a) => <LoadRow key={a.id} a={a} onTap={() => onEdit(a)} />)}</ul>
       {s.pickup && <button className="link" onClick={async () => { await reopenPickup(s.pickup); onClose() }}>＋ Add more animals</button>}
+      {(s.pickup || s.delivery) && <StopEdit who={s.pickup ? s.pickup.from : s.delivery.to} onSave={async (c) => {
+        if (s.pickup) await put({ ...s.pickup, from: c })
+        else {
+          await put({ ...s.delivery, to: c })
+          await putMany(list.map((a) => ({ ...a, to: { ...c } })))
+        }
+        onClose()
+      }} />}
+      {s.pickup && <ConfirmDelete label="Delete stop" what={`and the ${list.length} head loaded there`} onDelete={async () => { await deletePickup(s.pickup); onClose() }} />}
+      {s.delivery && <ConfirmDelete label="Delete stop" what={`(the ${list.length} head go back on the trailer)`} onDelete={async () => { await undoDelivery(s.delivery); onClose() }} />}
     </Sheet>
   )
 }
