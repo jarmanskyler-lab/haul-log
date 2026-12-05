@@ -307,3 +307,11 @@ button.outline { color: var(--green); }
 .label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .billto { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--green); background: #e8f5ee; padding: 6px 12px; border-radius: 99px; margin-top: 6px; }
 .billto input { width: 22px; height: 22px; }
+.assign { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.assign li { display: flex; align-items: center; gap: 10px; background: #fff; border: 2px solid var(--line); border-radius: 12px; padding: 6px; }
+.assign .grow { flex: 1; min-width: 0; }
+.assign .drop { font-weight: 700; color: var(--green); font-size: 15px; text-align: right; }
+.assign .drop.unset { color: var(--gold); }
+.pricerow { background: #f6f8f7; border-radius: 12px; padding: 4px 12px 8px; margin: 10px 0; }
+.allsent { font-size: 20px; font-weight: 700; color: var(--green); text-align: center; margin: 16px 0; }
+.bigline { font-size: 19px; font-weight: 700; margin: 6px 0 10px; }

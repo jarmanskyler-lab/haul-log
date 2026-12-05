@@ -9,7 +9,6 @@ import Office from './Office'
 const B = import.meta.env.BASE_URL
 const TABS = [
   ['truck', 'Truck', <img src={B + 'trailer.svg'} alt="" />],
-  ['animals', 'Animals', <img src={B + 'cow.png'} alt="" />],
   ['bills', 'Bills', <span className="emoji">💵</span>],
   ['trips', 'Trips', <img src={B + 'road.svg'} alt="" />]
 ]

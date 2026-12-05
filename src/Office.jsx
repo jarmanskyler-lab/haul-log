@@ -84,6 +84,7 @@ function Bills({ animals, pickups, trips }) {
   }, [animals, pickups])
   const trailers = trips.filter((t) => t.endedAt && parseFloat(t.trailer?.amount) && !t.trailer?.paid)
   const [paidOpen, setPaidOpen] = useState(null)
+  const [showMonths, setShowMonths] = useState(false)
   // Paid bills, one row per payment (same payer and same time marked paid), newest first.
   const paid = useMemo(() => {
     const m = new Map()
@@ -151,11 +152,11 @@ function Bills({ animals, pickups, trips }) {
         ))}
       </ul>
       {paidOpen && <PaidSheet g={paidOpen} onClose={() => setPaidOpen(null)} />}
-      <h3>By month</h3>
+      {showMonths ? <><h3>Totals by month</h3>
       <table>
         <thead><tr><th>Month</th><th>Head</th><th>Earned</th><th>Paid</th></tr></thead>
         <tbody>{months.map((r) => <tr key={r.k}><td>{r.k}</td><td>{r.head}</td><td>{money(r.earned)}</td><td>{money(r.paid)}</td></tr>)}</tbody>
-      </table>
+      </table></> : <button className="link-btn" onClick={() => setShowMonths(true)}>Totals by month</button>}
       <p className="muted">Paid animals clear out {KEEP_DAYS} days after they're paid, unless marked Keep.</p>
       {pay && <PaySheet g={pay} onClose={() => setPay(null)} />}
     </div>
@@ -245,12 +246,6 @@ function TripSheet({ t, animals, pickups, onClose }) {
           )
         })}
       </ol>
-      <section className="box inner">
-        <div className="label">Whole load price (optional)</div>
-        <Field label="$ for this trip" type="number" inputMode="decimal" value={trailer.amount} onChange={(v) => setTrailer({ ...trailer, amount: v })} />
-        <ContactInput label="Who pays it" value={trailer.payer} onChange={(v) => setTrailer({ ...trailer, payer: v })} recent={recent} showPlace={false} />
-        <button className="primary" onClick={async () => { await put({ ...t, trailer }); onClose() }}>Save</button>
-      </section>
       {editFrom && <PickupEdit p={editFrom} onClose={() => setEditFrom(null)} />}
     </Sheet>
   )

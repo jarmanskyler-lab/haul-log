@@ -264,8 +264,9 @@ export function deliveredBillText(to, animals, at) {
 export const smsLink = (phone, body) => `sms:${(phone || '').replace(/[^\d+]/g, '')}?body=${encodeURIComponent(body)}`
 
 // Opens the phone's share menu with the photos attached, so they go in the text too.
+export const shareFiles = (blobs) => blobs.filter(Boolean).slice(0, 10).map((b, i) => new File([b], `animal-${i + 1}.${b.type?.includes('video') ? 'mp4' : 'jpg'}`, { type: b.type || 'image/jpeg' }))
 export async function shareWithPhotos(text, blobs) {
-  const files = blobs.filter(Boolean).slice(0, 10).map((b, i) => new File([b], `animal-${i + 1}.${b.type?.includes('video') ? 'mp4' : 'jpg'}`, { type: b.type || 'image/jpeg' }))
+  const files = shareFiles(blobs)
   if (files.length && navigator.canShare?.({ files, text })) {
     try { await navigator.share({ files, text }); return true } catch (e) { if (e.name === 'AbortError') return true }
   }
