@@ -8,7 +8,7 @@ import Office from './Office'
 
 const B = import.meta.env.BASE_URL
 const TABS = [
-  ['truck', 'Truck', <img src={B + 'trailer.svg'} alt="" />],
+  ['truck', 'Route', <img src={B + 'trailer.svg'} alt="" />],
   ['bills', 'Bills', <span className="emoji">💵</span>],
   ['trips', 'Trips', <img src={B + 'road.svg'} alt="" />]
 ]

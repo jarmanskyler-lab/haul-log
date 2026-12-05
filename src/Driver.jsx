@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareFiles, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, planPickup, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, planPickup, geocode, milesBetween, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -57,6 +57,8 @@ function TruckHome({ animals, pickups }) {
   // Opens the camera inside the tap (phones require it) and remembers who it's for.
   const startLoading = (st) => { db.meta.put({ key: 'pendingStart', value: st }); setStartOpen(false); openCam('image/*') }
   const [planOpen, setPlanOpen] = useState(false)
+  const [pastView, setPastView] = useState(null)
+  const [stopView, setStopView] = useState(null)
 
   return (
     <div className="truck">
@@ -67,24 +69,23 @@ function TruckHome({ animals, pickups }) {
         </button>
       ) : null}
 
-      {planned.length > 0 && <h3>Next pickups</h3>}
-      {planned.map((p) => <PlannedCard key={p.id} p={p} onLoad={() => startLoading({ plannedId: p.id, from: p.from })} />)}
-      <button className="link-btn" onClick={() => setPlanOpen(true)}>＋ Plan a pickup</button>
-
-      <h3>On the truck{truck.length ? ` · ${truck.length} head` : ''}</h3>
-      {!truck.length && <p className="empty">Truck is empty.</p>}
-      {cards.map((c) => (
-        <LoadCard key={c.key} c={c} pmap={pmap} onChip={setEditA}
-          onOpen={() => (c.p ? setLoadView(c.p) : setDropView(c.g))}
-          onFix={(p, step) => setDetails({ p, step })}
-          onDeliver={c.g ? () => setDeliver(c.g) : null} />
-      ))}
-      {truck.length > 0 && <button className="link-btn" onClick={() => setNoteOpen(true)}>＋ Note</button>}
+      <RouteView trip={openTrip} animals={animals} truck={truck} pickups={pickups} pmap={pmap} groups={groups} planned={planned}
+        onPast={setPastView} onStop={setStopView}
+        onFixFrom={(p) => setDetails({ p, step: 'from' })} onNoDrop={(p) => setDetails({ p, step: 'to' })} />
+      <div className="row center">
+        <button className="link-btn" onClick={() => setPlanOpen(true)}>＋ Add stop</button>
+        {truck.length > 0 && <button className="link-btn" onClick={() => setNoteOpen(true)}>＋ Note</button>}
+      </div>
 
       <div className="dock">
         <button className="bigplus" onClick={() => setStartOpen(true)}><span>＋</span><b>Load animals</b></button>
       </div>
 
+      {pastView && <PastStopSheet s={pastView} animals={animals} onEdit={setEditA} onClose={() => setPastView(null)} />}
+      {stopView && <StopSheet s={stopView} groups={groups} pmap={pmap}
+        onUnload={(g) => { setStopView(null); setDeliver(g) }}
+        onLoad={(st) => { setStopView(null); startLoading(st) }}
+        onEdit={setEditA} onClose={() => setStopView(null)} />}
       {startOpen && <LoadStart planned={planned} onStart={startLoading} onClose={() => setStartOpen(false)} />}
       {planOpen && <PlanSheet onClose={() => setPlanOpen(false)} />}
       {details && <DetailsSheet pickup={pmap[details.p.id] || details.p} step0={details.step} animals={truck.filter((a) => a.pickupId === details.p.id)} onClose={() => setDetails(null)} />}
@@ -160,7 +161,7 @@ function PlanSheet({ onClose }) {
   const recent = useRecentContacts()
   const [from, setFrom] = useState(emptyContact())
   return (
-    <Sheet full title="Plan a pickup" onClose={onClose}>
+    <Sheet full title="Add stop" onClose={onClose}>
       <ContactInput label="Ranch / who" value={from} onChange={setFrom} recent={recent} />
       <div className="dock-static">
         <button className="primary big wide" disabled={!hasContact(from)} onClick={async () => { await planPickup(from); onClose() }}>Save</button>
@@ -180,6 +181,159 @@ function PlannedCard({ p, onLoad }) {
       </div>
       <ConfirmDelete label="Remove" what={`the planned pickup at ${contactLabel(p.from)}`} onDelete={() => removeRecord(p.id)} />
     </section>
+  )
+}
+
+// ---------- the route: where we've been, what's on, where we're going ----------
+const bySex = (list) => {
+  const m = new Map()
+  for (const a of list) { const k = a.sex || 'Animal'; m.set(k, (m.get(k) || 0) + 1) }
+  return [...m.entries()].map(([k, n]) => `${n} ${k}`)
+}
+const changeLine = (list, sign) => bySex(list).map((t) => sign + t).join(' ')
+
+function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPast, onStop, onFixFrom, onNoDrop }) {
+  const deliveries = useLiveQuery(() => all('delivery'), [], [])
+  // Been: trip start, each pickup (+) and delivery (−), oldest first.
+  const tripAnimals = trip ? animals.filter((a) => a.tripId === trip.id) : truck
+  const past = []
+  if (trip) past.push({ key: 'start', at: trip.startedAt, name: HOME, sub: 'start' })
+  for (const p of pickups.filter((p) => p.closedAt && (trip ? p.tripId === trip.id : truck.some((a) => a.pickupId === p.id)))) {
+    const list = animals.filter((a) => a.pickupId === p.id)
+    past.push({ key: p.id, at: p.closedAt, name: hasContact(p.from) ? contactLabel(p.from) : '', place: pickupPlace(p), plus: list, pickup: p })
+  }
+  for (const d of deliveries.filter((d) => (d.animalIds || []).some((id) => tripAnimals.some((a) => a.id === id)))) {
+    const list = animals.filter((a) => (d.animalIds || []).includes(a.id))
+    past.push({ key: d.id, at: d.at, name: contactLabel(d.to), place: cityState(d.to), minus: list, delivery: d })
+  }
+  past.sort((a, b) => a.at - b.at)
+
+  // Going: each drop for what's on the trailer, plus planned pickups; same place = one stop.
+  const stops = new Map()
+  const k = (c) => contactKey(c) || contactLabel(c)
+  for (const g of groups) stops.set(k(g.to), { key: k(g.to), who: g.to, group: g })
+  for (const p of planned) {
+    const s = stops.get(k(p.from)) || { key: k(p.from), who: p.from }
+    stops.set(s.key, { ...s, planned: p })
+  }
+  const noDrop = truck.filter((a) => !hasContact(a.to))
+  const order = useStopOrder([...stops.values()])
+  const last = past.at(-1)
+  return (
+    <div className="route">
+      {past.map((s) => (
+        <div key={s.key} className="rrow past" onClick={() => (s.pickup && !s.name ? onFixFrom(s.pickup) : s.plus || s.minus ? onPast(s) : null)}>
+          <div className="rail"><i /></div>
+          <div className="rt">
+            <b>{s.name || <span className="miss">Who? Tap to add</span>}</b>{s.place || s.sub ? <span className="pl"> · {s.place || s.sub}</span> : null}
+            {(s.plus || s.minus) && <div className="chg">{s.plus && <span className="on">{changeLine(s.plus, '+')}</span>}{s.minus && <span className="off">{changeLine(s.minus, '−')}</span>}</div>}
+          </div>
+          <div className="tm">{timeOnly(s.at)}</div>
+        </div>
+      ))}
+      <div className="here">
+        <div className="htop"><img src={import.meta.env.BASE_URL + 'trailer.svg'} alt="" /><b>On the trailer · {truck.length} head</b></div>
+        {last && <div className="pl">Since {last.name || last.place || HOME}{last.at ? ` · ${timeOnly(last.at)}` : ''}</div>}
+        {truck.length > 0 && <div className="counts">{bySex(truck).map((t) => <span key={t}>{t}</span>)}</div>}
+      </div>
+      {noDrop.length > 0 && (
+        <div className="rrow nodrop" onClick={() => onNoDrop(pmap[noDrop[0].pickupId])}>
+          <div className="rail"><i /></div>
+          <div className="rt"><b className="miss">No drop yet · tap to set</b><div className="chg"><span className="off">{changeLine(noDrop, '')}</span></div></div>
+        </div>
+      )}
+      {order.map((s, i) => (
+        <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '')} onClick={() => onStop(s)}>
+          <div className="rail"><i /></div>
+          <div className="rt">
+            <div className="rtop"><span><b>{contactLabel(s.who)}</b>{cityState(s.who) && <span className="pl"> · {cityState(s.who)}</span>}</span>{i === 0 && <span className="det">Details ›</span>}</div>
+            <div className="chg">
+              {s.group && <span className="off">{changeLine(s.group.animals, '−')}</span>}
+              {s.planned && <span className="on">load</span>}
+            </div>
+            {i === 0 && mapsLink(s.who) && <div className="nextline"><a href={mapsLink(s.who)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Directions</a></div>}
+          </div>
+        </div>
+      ))}
+      <div className="rrow ahead home"><div className="rail"><i /></div><div className="rt"><b>{HOME}</b><span className="pl"> · home</span></div></div>
+    </div>
+  )
+}
+const timeOnly = (t) => (t ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' · ' + new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '')
+
+// The app picks the order: closest stop next, from where the phone is now. Without
+// signal or a town it can find, stops keep the order they were added.
+function useStopOrder(stops) {
+  const [geo, setGeo] = useState({})
+  const [here, setHere] = useState(null)
+  const sig = stops.map((s) => s.key + cityState(s.who) + (s.who?.address || '')).join('|')
+  useEffect(() => { getPosition().then((p) => p?.lat != null && setHere(p)).catch(() => {}) }, [sig])
+  useEffect(() => {
+    let live = true
+    ;(async () => {
+      const out = {}
+      for (const s of stops) out[s.key] = await geocode(s.who)
+      if (live) setGeo(out)
+    })()
+    return () => { live = false }
+  }, [sig])
+  return useMemo(() => {
+    const known = stops.filter((s) => geo[s.key])
+    const unknown = stops.filter((s) => !geo[s.key])
+    if (!here || !known.length) return stops
+    const out = []
+    let at = here
+    const left = [...known]
+    while (left.length) {
+      left.sort((a, b) => milesBetween(at, geo[a.key]) - milesBetween(at, geo[b.key]))
+      const s = left.shift(); out.push(s); at = geo[s.key]
+    }
+    return [...out, ...unknown]
+  }, [sig, geo, here])
+}
+
+// A stop ahead: who gets off here (highlighted), price, unload, or load more here.
+function StopSheet({ s, groups, pmap, onUnload, onLoad, onEdit, onClose }) {
+  const g = s.group && (groups.find((x) => x.key === s.group.key) || s.group)
+  const [price, setPrice] = useState(false)
+  const unpriced = g && g.animals.some((a) => chargeOf(a) == null && a.price?.mode !== 'trailer')
+  const total = g ? g.animals.reduce((t, a) => t + (chargeOf(a) || 0), 0) : 0
+  const fromOf = (a) => { const p = pmap[a.pickupId]; return p ? [hasContact(p.from) ? contactLabel(p.from) : '', pickupPlace(p)].filter(Boolean).join(', ') : '' }
+  return (
+    <Sheet full title={contactLabel(s.who)} onClose={onClose}>
+      <p className="muted">{[cityState(s.who), s.who?.address].filter(Boolean).join(' · ')}</p>
+      <div className="row tight">
+        {mapsLink(s.who) && <a className="button" href={mapsLink(s.who)} target="_blank" rel="noreferrer">Directions</a>}
+        {s.who?.phone && <a className="button" href={`tel:${s.who.phone}`}>Call</a>}
+      </div>
+      {g && <>
+        <div className="label big">Coming off here · {g.animals.length} head</div>
+        <ul className="loadlist off">
+          {g.animals.map((a) => <LoadRow key={a.id} a={a} sub={fromOf(a) ? `From ${fromOf(a)}` : ''} onTap={() => onEdit(a)} />)}
+        </ul>
+        <div className="info" onClick={() => setPrice(true)}>
+          <div><span>Price</span>{unpriced ? <b className="miss">Tap to add</b> : <b>{money(total)}</b>}</div>
+        </div>
+        <button className="primary big wide" onClick={() => onUnload(g)}>Unload</button>
+      </>}
+      <button className={g ? 'outline wide' : 'primary big wide'} onClick={() => onLoad({ plannedId: s.planned?.id, from: s.who })}>＋ Load animals here</button>
+      {s.planned && <ConfirmDelete label="Remove stop" what={`the stop at ${contactLabel(s.who)}`} onDelete={async () => { await removeRecord(s.planned.id); onClose() }} />}
+      {price && g && <Sheet title={`Price · ${contactLabel(s.who)}`} onClose={() => setPrice(false)}>
+        <RouteEditor part="price" animals={g.animals} from={pmap[g.animals[0].pickupId]?.from} pickup={pmap[g.animals[0].pickupId]} onDone={() => setPrice(false)} />
+      </Sheet>}
+    </Sheet>
+  )
+}
+
+// A stop already made: what went on or came off there.
+function PastStopSheet({ s, animals, onEdit, onClose }) {
+  const list = (s.plus || s.minus || []).map((a) => animals.find((x) => x.id === a.id) || a)
+  return (
+    <Sheet full title={s.name || s.place || 'Stop'} onClose={onClose}>
+      <p className="muted">{[s.place, when(s.at)].filter(Boolean).join(' · ')} · {s.plus ? `${list.length} loaded` : `${list.length} unloaded`}</p>
+      <ul className="loadlist">{list.map((a) => <LoadRow key={a.id} a={a} onTap={() => onEdit(a)} />)}</ul>
+      {s.pickup && <button className="link" onClick={async () => { await reopenPickup(s.pickup); onClose() }}>＋ Add more animals</button>}
+    </Sheet>
   )
 }
 
@@ -341,8 +495,9 @@ function BlobThumb({ blob, onRemove }) {
 }
 
 // The same fields for a new animal and for editing one: tag first, then sex, color, notes.
-function AnimalFields({ x, set, more, onVideo }) {
+function AnimalFields({ x, set, more, onVideo, going }) {
   const [open, setOpen] = useState(!!x.milk)
+  const recent = useRecentContacts()
   const colors = x.color && !COLORS.includes(x.color) ? [...COLORS, x.color] : COLORS
   return <>
     <Field label="Tag / ID" value={x.tag} onChange={(t) => set('tag')(t.toUpperCase())} autoCapitalize="characters" />
@@ -350,6 +505,10 @@ function AnimalFields({ x, set, more, onVideo }) {
     <div className="chipgrid sex"><Chips options={SEXES} value={x.sex} onChange={set('sex')} /></div>
     <div className="label">Color</div>
     <div className="chipgrid color"><Chips options={colors} value={x.color} onChange={set('color')} /></div>
+    {going && <>
+      <ContactInput label="Going to" value={x.to} onChange={set('to')} recent={recent} />
+      <div className="muted small">{hasContact(x.to) ? `Adds ${contactLabel(x.to)} to the route.` : 'Leave blank if you don\'t know yet.'}</div>
+    </>}
     <Area label="Notes (tap the mic on your keyboard to talk)" value={x.notes} onChange={set('notes')} />
     {open ? <>
       {onVideo && <button type="button" onClick={onVideo}>＋ Add a video</button>}
@@ -368,7 +527,7 @@ function AnimalCard({ title, animal, blobs, onChange, onPhoto, onVideo, onRemove
           {blobs.map((b, i) => <BlobThumb key={i} blob={b} onRemove={() => onRemovePhoto(i)} />)}
           <button type="button" className="addphoto" onClick={onPhoto}>＋<br />Photo</button>
         </div>
-        <AnimalFields x={animal} set={set} onVideo={onVideo} />
+        <AnimalFields x={animal} set={set} onVideo={onVideo} going />
         <div className="actions">{footer}</div>
       </div>
     </div>

@@ -224,7 +224,7 @@ export const newAnimal = (pickup, last) => ({
   id: uid(), kind: 'animal', createdAt: Date.now(), by: whoAmI,
   pickupId: pickup?.id || null, tripId: pickup?.tripId || null, pickedUpAt: pickup ? Date.now() : null,
   sex: last?.sex || '', color: last?.color || '', milk: !!last?.milk, tag: '', notes: '',
-  to: emptyContact(), deliveredAt: null, deliveryId: null,
+  to: last?.to ? { ...last.to } : emptyContact(), deliveredAt: null, deliveryId: null,
   payer: 'delivery', payerOther: emptyContact(),
   price: { mode: '', amount: '', rate: '', miles: '', note: '' },
   paid: false, paidAt: null, paidBy: '', keep: false
@@ -420,6 +420,16 @@ async function findPlace(c) {
   const f = j.features?.[0]
   return f ? { lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] } : null
 }
+// Map spot for a contact's town/address, remembered on the phone so it's looked up once.
+export async function geocode(c) {
+  const key = 'geo:' + placeQuery(c).toLowerCase()
+  if (key === 'geo:') return null
+  const hit = await db.meta.get(key)
+  if (hit) return hit.value
+  if (!navigator.onLine) return null
+  try { const g = await findPlace(c); if (g) await db.meta.put({ key, value: g }); return g } catch { return null }
+}
+export const milesBetween = (a, b) => crowMiles(a, b)
 export async function roadMiles(pickup, from, to) {
   if (!navigator.onLine) return null
   try {
