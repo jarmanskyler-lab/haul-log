@@ -412,3 +412,8 @@ button.unload:disabled { opacity: .4; }
 .onboard li b { white-space: nowrap; font-size: 15px; }
 .onboard .leg { font-size: 14px; color: #374151; }
 .onboard li.unknown .leg { color: #dc2626; font-weight: 700; }
+.chg .off { color: #dc2626; }
+.rrow.past .rt { opacity: .75; }
+.rrow.past b { color: #4b5563; }
+.onboard { gap: 4px; }
+.onboard li { flex-wrap: wrap; row-gap: 0; }

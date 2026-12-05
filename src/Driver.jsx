@@ -233,7 +233,12 @@ const bySex = (list) => {
   for (const a of list) { const k = a.sex || 'Animal'; m.set(k, (m.get(k) || 0) + 1) }
   return [...m.entries()].map(([k, n]) => `${n} ${k}`)
 }
-const changeLine = (list, sign) => bySex(list).map((t) => sign + t).join(' ')
+// "Cow #F29, Steer #114" when tagged; "2 Cow" when not.
+const tagParts = (list) => {
+  const tagged = list.filter((a) => a.tag).map((a) => `${a.sex || 'Animal'} #${a.tag}`)
+  return [...tagged, ...bySex(list.filter((a) => !a.tag))]
+}
+const changeLine = (list, sign) => tagParts(list).map((t) => sign + ' ' + t).join(', ')
 
 function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPast, onStop, onFixFrom, onNoDrop }) {
   const deliveries = useLiveQuery(() => all('delivery'), [], [])
@@ -263,8 +268,8 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
   // On the trailer, grouped by sex + where they got on + where they get off.
   const onboard = [...truck.reduce((m, a) => {
     const p = pmap[a.pickupId]
-    const key = [a.sex, a.pickupId, hasContact(a.to) ? k(a.to) : '?'].join('|')
-    const r = m.get(key) || { key, n: 0, sex: a.sex || 'Animal', pickupId: a.pickupId, at: p?.closedAt || a.pickedUpAt, from: p ? (hasContact(p.from) ? contactLabel(p.from) : pickupPlace(p) || 'Unknown') : '', to: hasContact(a.to) ? a.to : null }
+    const key = a.tag ? a.id : [a.sex, a.pickupId, hasContact(a.to) ? k(a.to) : '?'].join('|')
+    const r = m.get(key) || { key, n: 0, tag: a.tag, sex: a.sex || 'Animal', pickupId: a.pickupId, at: p?.closedAt || a.pickedUpAt, from: p ? (hasContact(p.from) ? contactLabel(p.from) : pickupPlace(p) || 'Unknown') : '', to: hasContact(a.to) ? a.to : null }
     r.n += 1; m.set(key, r); return m
   }, new Map()).values()].sort((x, y) => (!!x.to - !!y.to) || x.at - y.at)
   const { order, geo, here } = useStopOrder([...stops.values()])
@@ -285,7 +290,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
         {truck.length > 0 ? <ul className="onboard">
           {onboard.map((r) => (
             <li key={r.key} className={r.to ? 'known' : 'unknown'} onClick={() => (r.to ? onStop(stops.get(k(r.to)) || { key: k(r.to), who: r.to }) : onNoDrop(pmap[r.pickupId]))}>
-              <b>{r.n} {r.sex}</b>
+              <b>{r.tag ? `${r.sex} #${r.tag}` : `${r.n} ${r.sex}`}</b>
               <span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''} → {r.to ? [contactLabel(r.to), r.to.city].filter(Boolean).join(', ') : 'where to?'}</span>
             </li>
           ))}
