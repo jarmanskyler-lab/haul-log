@@ -322,11 +322,8 @@ const placeStr = (x) => (x?.lat != null ? `${x.lat},${x.lng}` : [x?.address, x?.
 export function mapsLink(p) {
   const q = placeStr(p)
   if (!q) return null
-  // Directions from where the phone is now. iPhones open Apple Maps; others Google Maps.
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent)
-  return ios
-    ? `https://maps.apple.com/?saddr=Current%20Location&daddr=${encodeURIComponent(q)}&dirflg=d`
-    : `https://www.google.com/maps/dir/?api=1&origin=My+Location&destination=${encodeURIComponent(q)}&travelmode=driving`
+  // Directions from where the phone is now, in Google Maps (opens the app if it's installed).
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}&travelmode=driving`
 }
 export const when = (t) =>
   t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
