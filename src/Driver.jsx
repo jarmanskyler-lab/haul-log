@@ -238,6 +238,7 @@ const changeLine = (list, sign) => tagParts(list).map((t) => sign + ' ' + t).joi
 
 function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPast, onStop, onAdd, onFixFrom, onNoDrop }) {
   const deliveries = useLiveQuery(() => all('delivery'), [], [])
+  const metaOrder = useLiveQuery(() => db.meta.get('stopOrder').then((r) => r?.value || null), [], null)
   // Been: trip start, each pickup (+) and delivery (−), oldest first.
   const tripAnimals = trip ? animals.filter((a) => a.tripId === trip.id) : truck
   const past = []
@@ -268,7 +269,15 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
     const r = m.get(key) || { key, n: 0, tags: [], sex: a.sex || 'Animal', pickupId: a.pickupId, at: p?.closedAt || a.pickedUpAt, from: p ? (hasContact(p.from) ? contactLabel(p.from) : pickupPlace(p) || 'Unknown') : '', to: hasContact(a.to) ? a.to : null }
     r.n += 1; if (a.tag) r.tags.push({ id: a.id, tag: a.tag, color: a.color }); m.set(key, r); return m
   }, new Map()).values()].sort((x, y) => (!!x.to - !!y.to) || x.at - y.at)
-  const { order, geo, here } = useStopOrder([...stops.values()])
+  const manual = trip?.stopOrder || metaOrder
+  const { order, geo, here } = useStopOrder([...stops.values()], manual)
+  const move = (key, dir) => {
+    const keys = order.map((x) => x.key); const i = keys.indexOf(key); const j = i + dir
+    if (i < 0 || j < 0 || j >= keys.length) return
+    ;[keys[i], keys[j]] = [keys[j], keys[i]]
+    return trip ? put({ ...trip, stopOrder: keys }) : db.meta.put({ key: 'stopOrder', value: keys })
+  }
+  const autoOrder = () => (trip ? put({ ...trip, stopOrder: null }) : db.meta.delete('stopOrder'))
   const last = past.at(-1)
   const [town, setTown] = useState(null)
   useEffect(() => { if (here) placeAt(here).then(setTown) }, [here?.lat?.toFixed(2), here?.lng?.toFixed(2)])
@@ -291,7 +300,8 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           {onboard.map((r) => (
             <li key={r.key} className={r.to ? 'known' : 'unknown'} onClick={() => (r.to ? onStop(stops.get(k(r.to)) || { key: k(r.to), who: r.to }) : onNoDrop(pmap[r.pickupId]))}>
               <b>{r.n} {r.sex}</b>{r.tags.length > 0 && <span className="tags">{r.tags.map((t, i) => <span key={t.id}>{i ? ', ' : ''}#{t.tag}{t.color ? <small> ({String(t.color).toLowerCase()})</small> : null}</span>)}</span>}
-              <span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''} → {r.to ? [contactLabel(r.to), r.to.city].filter(Boolean).join(', ') : 'where to?'}</span>
+              <span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''} → {r.to ? [contactLabel(r.to), r.to.city].filter(Boolean).join(', ') : '?'}</span>
+              {!r.to && <span className="finish">Details ›</span>}
             </li>
           ))}
         </ul> : <div className="pl">Empty</div>}
@@ -307,7 +317,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
         </div>
       ))}
       {order.map((s, i) => (
-        <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '') + (atStop === s ? ' atnow' : '')} onClick={() => onStop(s)}>
+        <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '') + (atStop === s ? ' atnow' : '')} onClick={() => onStop({ ...s, idx: i, count: order.length, move: (d) => move(s.key, d) })}>
           <div className="rail"><i /></div>
           <div className="rt">
             <div className="rtop"><span><b>{contactLabel(s.who)}</b>{cityState(s.who) && <span className="pl"> · {cityState(s.who)}</span>}</span><span className={i === 0 ? 'det' : 'chev'}>{i === 0 ? 'Details ›' : '›'}</span></div>
@@ -319,6 +329,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           </div>
         </div>
       ))}
+      {manual && order.length > 1 && <button className="link autoorder" onClick={autoOrder}>Put stops back in closest-first order</button>}
       <div className="rrow addrow" onClick={onAdd}><div className="rail"><i>＋</i></div><div className="rt"><b>Add stop</b></div></div>
     </div>
   )
@@ -328,7 +339,7 @@ const timeOnly = (t) => (t ? new Date(t).toLocaleDateString('en-US', { month: 's
 
 // The app picks the order: closest stop next, from where the phone is now. Without
 // signal or a town it can find, stops keep the order they were added.
-function useStopOrder(stops) {
+function useStopOrder(stops, manual) {
   const [geo, setGeo] = useState({})
   const [here, setHere] = useState(null)
   const sig = stops.map((s) => s.key + cityState(s.who) + (s.who?.address || '')).join('|')
@@ -345,7 +356,12 @@ function useStopOrder(stops) {
   return useMemo(() => {
     const known = stops.filter((s) => geo[s.key])
     const unknown = stops.filter((s) => !geo[s.key])
-    if (!here || !known.length) return { order: stops, geo, here }
+    const pin = (auto) => {
+      if (!manual?.length) return auto
+      const rank = (s) => { const i = manual.indexOf(s.key); return i < 0 ? 1e9 + auto.indexOf(s) : i }
+      return [...auto].sort((a, b) => rank(a) - rank(b))
+    }
+    if (!here || !known.length) return { order: pin(stops), geo, here }
     const out = []
     let at = here
     const left = [...known]
@@ -353,8 +369,8 @@ function useStopOrder(stops) {
       left.sort((a, b) => milesBetween(at, geo[a.key]) - milesBetween(at, geo[b.key]))
       const s = left.shift(); out.push(s); at = geo[s.key]
     }
-    return { order: [...out, ...unknown], geo, here }
-  }, [sig, geo, here])
+    return { order: pin([...out, ...unknown]), geo, here }
+  }, [sig, geo, here, (manual || []).join('|')])
 }
 
 // A stop ahead: who gets off here (highlighted), price, unload, or load more here.
@@ -367,6 +383,10 @@ function StopSheet({ s, groups, pmap, onUnload, onLoad, onEdit, onClose }) {
   return (
     <Sheet full title={contactLabel(s.who)} onClose={onClose}>
       <p className="muted">{[cityState(s.who), s.who?.address].filter(Boolean).join(' · ')}</p>
+      {s.move && s.count > 1 && <div className="row tight moverow">
+        <button className="outline" disabled={s.idx === 0} onClick={async () => { await s.move(-1); onClose() }}>↑ Go here sooner</button>
+        <button className="outline" disabled={s.idx >= s.count - 1} onClick={async () => { await s.move(1); onClose() }}>↓ Later</button>
+      </div>}
       <div className="row tight">
         {mapsLink(s.who) && <a className="button" href={mapsLink(s.who)} target="_blank" rel="noreferrer">Directions</a>}
         {s.who?.phone && <a className="button" href={`tel:${s.who.phone}`}>Call</a>}
@@ -531,8 +551,7 @@ function Loading({ pickup, animals }) {
     await saveDraft()
     const count = (await all('animal')).filter((a) => a.pickupId === pickup.id).length
     if (!count) { await deletePickup(pickup); return }
-    // Animal info only while loading; where they're going is asked right after.
-    await db.meta.put({ key: 'askDrop', value: pickup.id })
+    // Animal info only while loading; the rest is finished later with Details.
     await put({ ...pickup, closedAt: Date.now(), stage: 'done' })
     await addEvent(pickup.id, 'pickup', { pickupId: pickup.id, tripId: pickup.tripId, count })
   }
