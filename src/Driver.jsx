@@ -25,6 +25,7 @@ function TruckHome({ animals, pickups }) {
   const [noteOpen, setNoteOpen] = useState(false)
   const [details, setDetails] = useState(null)
   const [editA, setEditA] = useState(null)
+  const [loadView, setLoadView] = useState(null)
   const pmap = Object.fromEntries(pickups.map((p) => [p.id, p]))
   // Pickups that still need who they came from, or where some of them are going.
   const needs = pickups
@@ -54,11 +55,11 @@ function TruckHome({ animals, pickups }) {
       ) : null}
 
       {needs.map(({ p, list }) => (
-        <section key={p.id} className="needs" onClick={() => setDetails(p)}>
+        <section key={p.id} className="needs" onClick={() => setLoadView(p)}>
           <div className="row"><b className="bigplace">{pickupPlace(p) || 'Location not known yet'}</b><span className="pill gold">{list.length} head</span></div>
           {(p.from?.address || p.from?.name) && <div className="who">{[p.from.address, p.from.name].filter(Boolean).join(' · ')}</div>}
           <div className="strip">{list.map((a) => <AnimalChip key={a.id} a={a} onTap={() => setEditA(a)} />)}</div>
-          <div className="row"><span className="muted">Loaded {when(p.closedAt)}</span><span className="addlink">Add details ›</span></div>
+          <div className="row"><span className="muted">Loaded {when(p.closedAt)}</span><span className="addlink" onClick={(e) => { e.stopPropagation(); setDetails(p) }}>Add details ›</span></div>
         </section>
       ))}
 
@@ -75,7 +76,40 @@ function TruckHome({ animals, pickups }) {
       {deliver && <DeliverSheet group={deliver} pickups={pmap} onClose={() => setDeliver(null)} />}
       {noteOpen && <NoteSheet truck={truck} onClose={() => setNoteOpen(false)} />}
       {editA && <EditAnimalSheet a={editA} onClose={() => setEditA(null)} />}
+      {loadView && <LoadSheet pickup={pmap[loadView.id] || loadView} animals={truck.filter((a) => a.pickupId === loadView.id)}
+        onDetails={() => { setDetails(loadView); setLoadView(null) }} onClose={() => setLoadView(null)} />}
     </div>
+  )
+}
+
+// One load: every animal on it, big, with where each is going. Tap one to open it.
+function LoadSheet({ pickup, animals, onDetails, onClose }) {
+  const [edit, setEdit] = useState(null)
+  return (
+    <Sheet title={pickupPlace(pickup) || 'Load'} onClose={onClose}>
+      <p className="muted">{[pickup.from?.name, pickup.from?.address].filter(Boolean).join(' · ') || 'Pickup contact not added yet'} · loaded {when(pickup.closedAt)}</p>
+      <ul className="loadlist">
+        {animals.map((a) => <LoadRow key={a.id} a={a} onTap={() => setEdit(a)} />)}
+      </ul>
+      <div className="row">
+        <button className="link" onClick={async () => { await reopenPickup(pickup); onClose() }}>＋ Add more animals</button>
+        <button className="link" onClick={onDetails}>Add details ›</button>
+      </div>
+      {edit && <EditAnimalSheet a={edit} onClose={() => setEdit(null)} />}
+    </Sheet>
+  )
+}
+function LoadRow({ a, onTap }) {
+  const m = useFirstPhoto(a.id)
+  return (
+    <li onClick={onTap}>
+      <Thumb m={m} size={84} />
+      <div>
+        <b>{animalLine(a)}</b>
+        {a.notes && <div className="muted small">{a.notes}</div>}
+        <div className={hasContact(a.to) ? 'drop' : 'drop unset'}>{hasContact(a.to) ? `→ ${[contactLabel(a.to), cityState(a.to)].filter(Boolean).join(', ')}` : 'Where to: not set'}</div>
+      </div>
+    </li>
   )
 }
 
