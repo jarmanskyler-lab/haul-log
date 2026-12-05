@@ -18,9 +18,9 @@ db.version(2).stores({ loads: 'id, kind, status, createdAt, paidAt, synced' })
 
 export const uid = () => crypto.randomUUID()
 
-export const SEXES = ['Steer', 'Heifer', 'Bull', 'Cow', 'Calf']
-export const COLORS = ['Black', 'Red', 'Black baldy', 'Red baldy', 'White', 'Spotted', 'Brindle', 'Gray']
-export const TYPES = ['Weaned', 'Yearling', '2 YO+', 'Dairy - dry', 'Dairy - wet']
+export const SEXES = ['Bull', 'Cow', 'Pair', 'Heifer', 'Steer', 'Calf'] // a pair (cow with calf) is one entry and one on the bill
+export const COLORS = ['Black', 'Red', 'Hereford', 'Baldy', 'White', 'Grey', 'Black and white']
+export const needsMilking = (a) => !!a.milk || a.type === 'Dairy - wet' // older records used a type list
 export const YARDS = ['WA - Home base', 'UT - Staging']
 export const DOCS = [
   { key: 'bos', label: 'Bill of sale' },
@@ -107,6 +107,27 @@ export async function closeTripIfEmpty(tripId) {
   if (t && !left.length && !t.endedAt) await put({ ...t, endedAt: Date.now() })
 }
 
+// Delete a pickup entered by mistake, with the animals that got on there.
+export async function deletePickup(pickup) {
+  for (const a of (await all('animal')).filter((a) => a.pickupId === pickup.id)) await removeRecord(a.id)
+  await removeRecord(pickup.id)
+  if (pickup.tripId) {
+    const left = (await all('animal')).filter((a) => a.tripId === pickup.tripId)
+    if (!left.length) await removeRecord(pickup.tripId)
+    else await closeTripIfEmpty(pickup.tripId)
+  }
+}
+// Undo a delivery entered by mistake: the animals go back on the truck.
+export async function undoDelivery(d) {
+  const list = (await all('animal')).filter((a) => a.deliveryId === d.id)
+  await putMany(list.map((a) => ({ ...a, deliveredAt: null, deliveryId: null })))
+  for (const tid of new Set(list.map((a) => a.tripId))) {
+    const t = tid && (await db.loads.get(tid))
+    if (t?.endedAt) await put({ ...t, endedAt: null })
+  }
+  await removeRecord(d.id)
+}
+
 export async function openPickup() {
   const pos = await getPosition()
   const trip = await currentTrip()
@@ -116,7 +137,7 @@ export async function openPickup() {
 export const newAnimal = (pickup, last) => ({
   id: uid(), kind: 'animal', createdAt: Date.now(), by: whoAmI,
   pickupId: pickup?.id || null, tripId: pickup?.tripId || null, pickedUpAt: pickup ? Date.now() : null,
-  sex: last?.sex || '', color: last?.color || '', type: last?.type || '', tag: '', notes: '',
+  sex: last?.sex || '', color: last?.color || '', milk: !!last?.milk, tag: '', notes: '',
   to: emptyContact(), deliveredAt: null, deliveryId: null,
   payer: 'delivery', payerOther: emptyContact(),
   price: { mode: '', amount: '', rate: '', miles: '', note: '' },
@@ -185,11 +206,12 @@ export function pickupTextForBuyer(pickup, animals, to) {
 export function deliveredText(to, animals, at) {
   return `Hi ${first(to?.name)}, delivered ${head(animals)} ${time(at)}:\n${list(animals)}\nThanks for the business!${sign}`
 }
-export function billText(payer, animals, extra) {
-  // Animals priced together (per mile, or one price for the group) are listed once with the group total.
+function billLines(animals, extra) {
+  // Animals priced together (per mile) are listed once with the group total.
   const lines = [], groups = new Map()
   for (const a of byTime(animals)) {
     if (a.price?.mode === 'share' && a.price.note) { const g = groups.get(a.price.note) || []; g.push(a); groups.set(a.price.note, g) }
+    else if (a.price?.mode === 'trailer') lines.push(`- ${animalLine(a)} (whole load price)`)
     else lines.push(`- ${animalLine(a)}: ${chargeOf(a) ? money(chargeOf(a)) : 'price not set'}`)
   }
   for (const [note, g] of groups) {
@@ -198,7 +220,14 @@ export function billText(payer, animals, extra) {
   }
   if (extra) lines.push(`- ${extra.label}: ${money(extra.amount)}`)
   const total = animals.reduce((t, a) => t + (chargeOf(a) || 0), 0) + (extra?.amount || 0)
-  return `Hi ${first(payer?.name)}, here's the bill for hauling ${head(animals)}:\n${lines.join('\n')}\nTotal: ${money(total)}\nThank you!${sign}`
+  return `${lines.join('\n')}\nTotal: ${money(total)}`
+}
+export function billText(payer, animals, extra) {
+  return `Hi ${first(payer?.name)}, here's the bill for hauling ${head(animals)}:\n${billLines(animals, extra)}\nThank you!${sign}`
+}
+// Delivered and the bill in one text, when the person getting the animals also pays.
+export function deliveredBillText(to, animals, at) {
+  return `Hi ${first(to?.name)}, delivered ${head(animals)} ${time(at)}:\n${billLines(animals)}\nThanks for the business!${sign}`
 }
 export const smsLink = (phone, body) => `sms:${(phone || '').replace(/[^\d+]/g, '')}?body=${encodeURIComponent(body)}`
 

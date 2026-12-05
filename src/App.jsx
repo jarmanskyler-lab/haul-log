@@ -3,14 +3,22 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, cleanup, setWhoAmI, removeRecord, when } from './db'
 import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync, supabase, fetchBlob } from './sync'
 import { Field } from './ui'
-import Driver from './Driver'
+import Truck from './Driver'
 import Office from './Office'
+
+const B = import.meta.env.BASE_URL
+const TABS = [
+  ['truck', 'Truck', <img src={B + 'trailer.svg'} alt="" />],
+  ['animals', 'Animals', <img src={B + 'cow.png'} alt="" />],
+  ['bills', 'Bills', <span className="emoji">💵</span>],
+  ['trips', 'Trips', <img src={B + 'road.svg'} alt="" />]
+]
 
 export default function App() {
   const online = useOnline()
-  const [mode, setModeState] = useState(() => localStorage.getItem('mode') || 'driver')
-  const setMode = (m) => { localStorage.setItem('mode', m); setModeState(m) }
-  const [tab, setTab] = useState('animals')
+  const [tab, setTabState] = useState(() => (TABS.some(([k]) => k === localStorage.getItem('tab')) ? localStorage.getItem('tab') : 'truck'))
+  const setTab = (t) => { localStorage.setItem('tab', t); setTabState(t); scrollTo(0, 0) }
+  const [account, setAccount] = useState(false)
   const [syncMsg, setSyncMsg] = useState('')
   const [user, setUser] = useState(undefined)
 
@@ -30,35 +38,29 @@ export default function App() {
   setWhoAmI(myName)
 
   return (
-    <Shell online={online} mode={mode} setMode={setMode}>
+    <Shell online={online} onGear={() => setAccount(!account)}>
       {syncMsg && <div className="sync">{syncMsg}</div>}
-      {mode === 'driver' ? <Driver /> : (
-        <>
-          <nav className="tabs">
-            {[['animals', 'Animals'], ['bills', 'Bills'], ['trips', 'Trips'], ['account', 'Account']].map(([k, l]) => (
-              <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
-            ))}
-          </nav>
-          <Office tab={tab} account={<Account user={user} />} />
-        </>
-      )}
+      {account ? <><button className="back" onClick={() => setAccount(false)}>‹ Back</button><Account user={user} /></>
+        : tab === 'truck' ? <Truck /> : <Office tab={tab} />}
+      <nav className="tabbar">
+        {TABS.map(([k, l, icon]) => (
+          <button key={k} className={tab === k && !account ? 'on' : ''} onClick={() => { setAccount(false); setTab(k) }}>{icon}<span>{l}</span></button>
+        ))}
+      </nav>
     </Shell>
   )
 }
 
-function Shell({ online, mode, setMode, children }) {
+function Shell({ online, onGear, children }) {
   return (
     <div className="app">
       <header>
         <div className="brand"><img src={import.meta.env.BASE_URL + 'mark-cream.svg'} alt="JH" /><h1><small>Steve Jarman</small>Livestock Transportation</h1></div>
-        <span className={'net ' + (online ? 'up' : 'down')}>{online ? 'Online' : 'No signal · saving'}</span>
-      </header>
-      {setMode && (
-        <div className="modebar">
-          <button className={mode === 'driver' ? 'on' : ''} onClick={() => setMode('driver')}>🚛 Driver</button>
-          <button className={mode === 'office' ? 'on' : ''} onClick={() => setMode('office')}>📋 Office</button>
+        <div className="hright">
+          {!online && <span className="net down">No signal · saving</span>}
+          {onGear && <button className="gear" onClick={onGear} aria-label="Account and sync">⚙</button>}
         </div>
-      )}
+      </header>
       <main>{children}</main>
     </div>
   )
@@ -136,7 +138,7 @@ function Account({ user }) {
   const run = async () => { setMsg('Syncing…'); try { setMsg((await syncNow()) || 'Up to date.') } catch (e) { setMsg(e.message) } }
   return (
     <div className="box">
-      <h3>Shared records</h3>
+      <h3>Account and sync</h3>
       {backupConfigured() ? <>
         <p className="muted">Signed in as {user?.user_metadata?.name} ({user?.email})</p>
         <p>{pending ? `${pending} change${pending > 1 ? 's' : ''} waiting for signal.` : 'Everything is shared.'} {last ? `Last synced ${when(last.value)}.` : ''}</p>

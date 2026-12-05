@@ -2,19 +2,18 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   db, put, putMany, all, removeRecord, animalLine, contactLabel, contactKey, hasContact, emptyContact,
-  payerOf, chargeOf, money, billText, smsLink, when, where, haulTime, KEEP_DAYS, DOCS
+  payerOf, chargeOf, money, billText, smsLink, when, where, haulTime, KEEP_DAYS, deletePickup, undoDelivery
 } from './db'
 import { Field, Seg, Sheet, Thumb, useFirstPhoto, MediaGrid, ContactInput, useRecentContacts } from './ui'
-import { EditAnimalSheet, RouteEditor, TextCard } from './Driver'
+import { EditAnimalSheet, RouteEditor, TextCard, ConfirmDelete } from './Driver'
 
-export default function Office({ tab, account }) {
+export default function Office({ tab }) {
   const animals = useLiveQuery(() => all('animal'), [], [])
   const pickups = useLiveQuery(() => all('pickup'), [], [])
   const trips = useLiveQuery(() => all('trip'), [], [])
   const pmap = useMemo(() => Object.fromEntries(pickups.map((p) => [p.id, p])), [pickups])
   if (tab === 'bills') return <Bills animals={animals} pickups={pmap} trips={trips} />
   if (tab === 'trips') return <Trips trips={trips} animals={animals} pickups={pickups} />
-  if (tab === 'account') return account
   return <Animals animals={animals} pickups={pmap} />
 }
 
@@ -28,13 +27,13 @@ function Animals({ animals, pickups }) {
   const [route, setRoute] = useState(null)
   const shown = animals
     .filter((a) => f === 'all' || (f === 'truck' && a.pickedUpAt && !a.deliveredAt) || (f === 'unpaid' && a.deliveredAt && !a.paid) || (f === 'paid' && a.paid))
-    .filter((a) => !q || JSON.stringify([a.tag, a.sex, a.color, a.type, a.notes, a.to, pickups[a.pickupId]?.from]).toLowerCase().includes(q.toLowerCase()))
+    .filter((a) => !q || JSON.stringify([a.tag, a.sex, a.color, a.notes, a.to, pickups[a.pickupId]?.from]).toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.createdAt - a.createdAt)
   return (
     <div>
       <input className="search" placeholder="Search tag, color, name…" value={q} onChange={(e) => setQ(e.target.value)} />
       <Seg options={[['all', 'All'], ['truck', 'On truck'], ['unpaid', 'Unpaid'], ['paid', 'Paid']]} value={f} onChange={setF} />
-      {!shown.length && <p className="empty">No animals here yet. Your dad adds them from the Driver screen.</p>}
+      {!shown.length && <p className="empty">No animals here yet. They show up here once animals are loaded on the Truck tab.</p>}
       <ul className="alist">
         {shown.map((a) => <AnimalRow key={a.id} a={a} from={pickups[a.pickupId]?.from} onTap={() => setEdit(a)} />)}
       </ul>
@@ -45,15 +44,14 @@ function Animals({ animals, pickups }) {
               <div className="muted">From {contactLabel(pickups[x.pickupId]?.from)} · {when(x.pickedUpAt)}</div>
               <div className="muted">To {contactLabel(x.to)}{x.deliveredAt ? ` · delivered ${when(x.deliveredAt)}` : ''}</div>
               <div className="muted">Bill to {contactLabel(payerOf(x, pickups))} · {money(chargeOf(x))}{x.price?.note ? ` (${x.price.note})` : ''}</div>
-              <button className="small" onClick={() => { setRoute([x]); setEdit(null) }}>Change delivery, payer or price</button>
+              <button className="small" onClick={() => { setRoute([x]); setEdit(null) }}>Change delivery, bill to or price</button>
             </div>
             <label className="check"><input type="checkbox" checked={!!x.paid} onChange={() => setX({ ...x, paid: !x.paid, paidAt: !x.paid ? Date.now() : null })} /> Paid</label>
             <label className="check"><input type="checkbox" checked={!!x.keep} onChange={() => setX({ ...x, keep: !x.keep })} /> Keep past {KEEP_DAYS} days</label>
-            <button className="small danger" onClick={async () => { if (confirm('Delete this animal and its photos?')) { await removeRecord(x.id); setEdit(null) } }}>Delete animal</button>
           </>
         )} />
       )}
-      {route && <Sheet title="Delivery, payer and price" onClose={() => setRoute(null)}><RouteEditor animals={route} onDone={() => setRoute(null)} /></Sheet>}
+      {route && <Sheet title="Delivery, bill to and price" onClose={() => setRoute(null)}><RouteEditor animals={route} from={pickups[route[0].pickupId]?.from} onDone={() => setRoute(null)} /></Sheet>}
     </div>
   )
 }
@@ -75,7 +73,6 @@ function AnimalRow({ a, from, onTap }) {
 // ---------- bills, one per payer ----------
 function Bills({ animals, pickups, trips }) {
   const [pay, setPay] = useState(null)
-  const [text, setText] = useState(null)
   const owed = useMemo(() => {
     const m = new Map()
     for (const a of animals.filter((a) => a.deliveredAt && !a.paid)) {
@@ -114,30 +111,21 @@ function Bills({ animals, pickups, trips }) {
 
   return (
     <div>
-      <div className="tiles">
-        <div><span>Paid last 7 days</span><strong>{money(paidWeek)}</strong></div>
-        <div><span>Still owed</span><strong>{money(totalOwed)}</strong></div>
-      </div>
+      <div className="owed-total"><span>Still owed</span><strong>{money(totalOwed)}</strong><small>Paid in the last 7 days: {money(paidWeek)}</small></div>
       <h3>Who owes</h3>
       {!owed.length && !trailers.length && <p className="empty">Nobody owes anything right now.</p>}
       {owed.map((g) => (
         <section key={g.key} className="box">
           <div className="row"><b>{contactLabel(g.payer)}</b><strong>{money(g.total)}</strong></div>
           <div className="muted small">{g.animals.length} head{g.unpriced ? ` · ${g.unpriced} with no price yet` : ''}</div>
-          <div className="row actions tight">
-            <button className="primary" onClick={() => setText(g)}>💬 Text bill</button>
-            <button onClick={() => setPay(g)}>Mark paid</button>
-          </div>
+          <button className="primary wide" onClick={() => setPay(g)}>Bill or mark paid</button>
         </section>
       ))}
       {trailers.map((t) => (
         <section key={t.id} className="box">
-          <div className="row"><b>Trailer · {contactLabel(t.trailer.payer)}</b><strong>{money(parseFloat(t.trailer.amount))}</strong></div>
+          <div className="row"><b>Whole load · {contactLabel(t.trailer.payer)}</b><strong>{money(parseFloat(t.trailer.amount))}</strong></div>
           <div className="muted small">Trip {when(t.startedAt)} to {when(t.endedAt)}</div>
-          <div className="row actions tight">
-            {t.trailer.payer?.phone && <a className="button primary" href={smsLink(t.trailer.payer.phone, billText(t.trailer.payer, [], { label: 'Whole trailer', amount: parseFloat(t.trailer.amount) }))}>💬 Text bill</a>}
-            <button onClick={() => put({ ...t, trailer: { ...t.trailer, paid: true, paidAt: Date.now() } })}>Mark paid</button>
-          </div>
+          <button className="primary wide" onClick={() => setPay({ trip: t, payer: t.trailer.payer, animals: [], total: parseFloat(t.trailer.amount) })}>Bill or mark paid</button>
         </section>
       ))}
       <h3>By month</h3>
@@ -146,7 +134,6 @@ function Bills({ animals, pickups, trips }) {
         <tbody>{months.map((r) => <tr key={r.k}><td>{r.k}</td><td>{r.head}</td><td>{money(r.earned)}</td><td>{money(r.paid)}</td></tr>)}</tbody>
       </table>
       <p className="muted">Paid animals clear out {KEEP_DAYS} days after they're paid, unless marked Keep.</p>
-      {text && <Sheet title="Text the bill" onClose={() => setText(null)}><TextCard label="Bill" who={text.payer} role={`${text.animals.length} head`} animals={[]} text={billText(text.payer, text.animals)} /><button className="wide" onClick={() => setText(null)}>Close</button></Sheet>}
       {pay && <PaySheet g={pay} onClose={() => setPay(null)} />}
     </div>
   )
@@ -154,12 +141,23 @@ function Bills({ animals, pickups, trips }) {
 
 function PaySheet({ g, onClose }) {
   const [by, setBy] = useState(contactLabel(g.payer))
-  const save = async () => { const at = Date.now(); await putMany(g.animals.map((a) => ({ ...a, paid: true, paidAt: at, paidBy: by }))); onClose() }
+  const save = async () => {
+    const at = Date.now()
+    if (g.trip) await put({ ...g.trip, trailer: { ...g.trip.trailer, paid: true, paidAt: at, paidBy: by } })
+    else await putMany(g.animals.map((a) => ({ ...a, paid: true, paidAt: at, paidBy: by })))
+    onClose()
+  }
+  const text = g.trip ? billText(g.payer, [], { label: 'Whole load', amount: g.total }) : billText(g.payer, g.animals)
   return (
-    <Sheet title={`Mark paid: ${contactLabel(g.payer)}`} onClose={onClose}>
-      <div className="total">{money(g.total)} for {g.animals.length} head</div>
-      <Field label="Paid by (name, check #…)" value={by} onChange={setBy} />
-      <div className="actions"><button className="primary" onClick={save}>Mark paid</button><button onClick={onClose}>Cancel</button></div>
+    <Sheet title={contactLabel(g.payer)} onClose={onClose}>
+      <div className="total">{money(g.total)}{g.animals.length ? ` for ${g.animals.length} head` : ' for the whole load'}</div>
+      <TextCard label="Bill" who={g.payer} role="" animals={[]} text={text} />
+      <section className="box">
+        <div className="label">Got paid?</div>
+        <Field label="Paid by (name, check #…)" value={by} onChange={setBy} />
+        <button className="go wide" onClick={save}>Mark paid</button>
+      </section>
+      <button className="wide" onClick={onClose}>Close</button>
     </Sheet>
   )
 }
@@ -170,7 +168,7 @@ function Trips({ trips, animals, pickups }) {
   const sorted = [...trips].sort((a, b) => b.startedAt - a.startedAt).filter((t) => animals.some((a) => a.tripId === t.id))
   return (
     <div>
-      {!sorted.length && <p className="empty">Trips show up here once your dad picks up animals.</p>}
+      {!sorted.length && <p className="empty">Trips show up here once animals are loaded.</p>}
       {sorted.map((t) => {
         const on = animals.filter((a) => a.tripId === t.id)
         const ps = pickups.filter((p) => p.tripId === t.id)
@@ -192,11 +190,12 @@ function TripSheet({ t, animals, pickups, onClose }) {
   const deliveries = useLiveQuery(() => db.loads.where('kind').equals('delivery').filter((d) => animals.some((a) => a.deliveryId === d.id)).toArray(), [t.id, animals.length], [])
   const events = useLiveQuery(() => db.events.where('loadId').equals(t.id).toArray(), [t.id], [])
   const [trailer, setTrailer] = useState(t.trailer || { amount: '', payer: emptyContact() })
+  const [editFrom, setEditFrom] = useState(null)
   const line = (ids) => animals.filter((a) => ids.includes(a.id))
   // Everything that happened, in order, with what was on the truck after each stop.
   const stops = [
-    ...pickups.map((p) => ({ at: p.closedAt || p.openedAt, kind: 'Picked up', who: p.from, gps: p, got: animals.filter((a) => a.pickupId === p.id), id: p.id })),
-    ...deliveries.map((d) => ({ at: d.at, kind: 'Delivered', who: d.to, gps: d, off: line(d.animalIds || []), id: d.id, notes: d.notes })),
+    ...pickups.map((p) => ({ at: p.closedAt || p.openedAt, kind: 'Picked up', who: p.from, gps: p, got: animals.filter((a) => a.pickupId === p.id), id: p.id, pickup: p })),
+    ...deliveries.map((d) => ({ at: d.at, kind: 'Delivered', who: d.to, gps: d, off: line(d.animalIds || []), id: d.id, notes: d.notes, delivery: d })),
     ...events.map((e) => ({ at: e.at, kind: e.type === 'staged' ? `Staged at ${e.yard}` : e.type === 'handoff' ? `Handoff with ${e.driverName || 'driver'}` : 'Note', gps: e, id: e.id, notes: e.notes, by: e.by }))
   ].sort((a, b) => a.at - b.at)
   let count = 0
@@ -209,20 +208,40 @@ function TripSheet({ t, animals, pickups, onClose }) {
           if (s.off) count -= s.off.length
           return (
             <li key={s.id}>
-              <b>{s.kind}</b>{s.who ? ` · ${contactLabel(s.who)}` : ''} <span className="muted">{when(s.at)} · {where(s.gps)}{s.by ? ` · by ${s.by}` : ''}</span>
+              <b>{s.kind}</b>{s.who ? ` · ${contactLabel(s.who)}` : ''} <span className="muted">{when(s.at)}{s.by ? ` · by ${s.by}` : ''}</span>{s.gps?.lat != null && <> · <a href={`https://www.google.com/maps?q=${s.gps.lat},${s.gps.lng}`} target="_blank" rel="noreferrer">map</a></>}
               {(s.got || s.off) && <div className="small">{(s.got || s.off).map(animalLine).join(', ')}</div>}
               {s.notes && <p className="note">{s.notes}</p>}
               {(s.got || s.off) && <div className="muted small">On the truck after: {count} head</div>}
+              {s.pickup && <div className="stop-actions">
+                <button className="link" onClick={() => setEditFrom(s.pickup)}>Edit</button>
+                <ConfirmDelete what={`this pickup and its ${s.got.length} head`} onDelete={async () => { await deletePickup(s.pickup); onClose() }} />
+              </div>}
+              {s.delivery && <ConfirmDelete label="Undo" what={`this delivery (the ${s.off.length} head go back on the truck)`} onDelete={() => undoDelivery(s.delivery)} />}
             </li>
           )
         })}
       </ol>
       <section className="box inner">
-        <div className="label">Whole-trailer price (optional)</div>
+        <div className="label">Whole load price (optional)</div>
         <Field label="$ for this trip" type="number" inputMode="decimal" value={trailer.amount} onChange={(v) => setTrailer({ ...trailer, amount: v })} />
         <ContactInput label="Who pays it" value={trailer.payer} onChange={(v) => setTrailer({ ...trailer, payer: v })} recent={recent} showPlace={false} />
         <button className="primary" onClick={async () => { await put({ ...t, trailer }); onClose() }}>Save</button>
       </section>
+      {editFrom && <PickupEdit p={editFrom} onClose={() => setEditFrom(null)} />}
+    </Sheet>
+  )
+}
+
+function PickupEdit({ p, onClose }) {
+  const recent = useRecentContacts()
+  const [from, setFrom] = useState(p.from || emptyContact())
+  return (
+    <Sheet title="Edit pickup" onClose={onClose}>
+      <ContactInput label="Picked up from" value={from} onChange={setFrom} recent={recent} />
+      <div className="actions">
+        <button className="primary" onClick={async () => { await put({ ...p, from }); onClose() }}>Save</button>
+        <button onClick={onClose}>Cancel</button>
+      </div>
     </Sheet>
   )
 }
