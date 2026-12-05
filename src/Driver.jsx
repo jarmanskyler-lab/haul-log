@@ -54,12 +54,11 @@ function TruckHome({ animals, pickups }) {
       ) : null}
 
       {needs.map(({ p, list }) => (
-        <section key={p.id} className="needs">
+        <section key={p.id} className="needs" onClick={() => setDetails(p)}>
           <div className="row"><b className="bigplace">{pickupPlace(p) || 'Location not known yet'}</b><span className="pill gold">{list.length} head</span></div>
           {(p.from?.address || p.from?.name) && <div className="who">{[p.from.address, p.from.name].filter(Boolean).join(' · ')}</div>}
           <div className="strip">{list.map((a) => <AnimalChip key={a.id} a={a} onTap={() => setEditA(a)} />)}</div>
-          <span className="muted">Loaded {when(p.closedAt)}. Tap an animal to see or change it.</span>
-          <button className="primary wide" onClick={() => setDetails(p)}>Add who, where to and price</button>
+          <div className="row"><span className="muted">Loaded {when(p.closedAt)}</span><span className="addlink">Add details ›</span></div>
         </section>
       ))}
 

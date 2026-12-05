@@ -320,3 +320,5 @@ button.outline { color: var(--green); }
 .info span { color: var(--muted); }
 .needs .primary { margin: 6px 0 0; }
 .achip { cursor: pointer; }
+.needs { cursor: pointer; }
+.addlink { color: var(--green); font-weight: 700; }
