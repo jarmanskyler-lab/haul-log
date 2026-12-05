@@ -79,7 +79,7 @@ function TruckHome({ animals, pickups }) {
 
       <RouteView trip={openTrip} animals={animals} truck={truck} pickups={pickups} pmap={pmap} groups={groups} planned={planned}
         onPast={setPastView} onStop={setStopView} onAdd={() => setPlanOpen(true)}
-        onFixFrom={(p) => setDetails({ p, step: 'from' })} onNoDrop={(p) => setDetails({ p, step: 'to' })} />
+        onFixFrom={(p) => setDetails({ p, step: 'from' })} onNoDrop={(p, ids) => setDetails({ p, step: 'to', ids })} />
 
       <div className="dock">
         <button className="bigplus" onClick={() => setStartOpen(true)}><b>Load / Unload</b></button>
@@ -93,7 +93,7 @@ function TruckHome({ animals, pickups }) {
       {startOpen && <StopNow groups={groups} planned={planned} truck={truck} onLoad={startLoading}
         onUnload={(g) => { setStartOpen(false); setDeliver(g) }} onClose={() => setStartOpen(false)} />}
       {planOpen && <PlanSheet onClose={() => setPlanOpen(false)} />}
-      {details && <DetailsSheet pickup={pmap[details.p.id] || details.p} step0={details.step} animals={truck.filter((a) => a.pickupId === details.p.id)} onClose={() => setDetails(null)} />}
+      {details && <DetailsSheet pickup={pmap[details.p.id] || details.p} step0={details.step} animals={truck.filter((a) => (details.ids ? details.ids.includes(a.id) : a.pickupId === details.p.id))} onClose={() => setDetails(null)} />}
       {dropView && <DropScreen g={groups.find((g) => g.key === dropView.key) || dropView} pmap={pmap} onDeliver={() => { setDeliver(dropView); setDropView(null) }} onClose={() => setDropView(null)} />}
       {deliver && <DeliverSheet group={deliver} pickups={pmap} onClose={() => setDeliver(null)} />}
       {noteOpen && <NoteSheet truck={truck} onClose={() => setNoteOpen(false)} />}
@@ -276,8 +276,10 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
   // On the trailer, grouped by sex + where they got on + where they get off.
   const onboard = [...truck.reduce((m, a) => {
     const p = pmap[a.pickupId]
-    const key = [a.sex, a.pickupId, hasContact(a.to) ? k(a.to) : '?'].join('|')
+    // No drop yet: each tagged animal gets its own line and its own Details.
+    const key = !hasContact(a.to) && a.tag ? a.id : [a.sex, a.pickupId, hasContact(a.to) ? k(a.to) : '?'].join('|')
     const r = m.get(key) || { key, n: 0, tags: [], sex: a.sex || 'Animal', pickupId: a.pickupId, at: p?.closedAt || a.pickedUpAt, from: p ? (hasContact(p.from) ? contactLabel(p.from) : pickupPlace(p) || 'Unknown') : '', to: hasContact(a.to) ? a.to : null }
+    r.ids = [...(r.ids || []), a.id]
     r.n += 1; if (a.tag) r.tags.push({ id: a.id, tag: a.tag, color: a.color }); m.set(key, r); return m
   }, new Map()).values()].sort((x, y) => (!!x.to - !!y.to) || x.at - y.at)
   const manual = trip?.stopOrder || metaOrder
@@ -309,7 +311,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
         <div className="htop"><img src={import.meta.env.BASE_URL + 'trailer.svg'} alt="" /><b>On the trailer · {truck.length} head</b></div>
         {truck.length > 0 ? <ul className="onboard">
           {onboard.map((r) => (
-            <li key={r.key} className={r.to ? 'known' : 'unknown'} onClick={() => (r.to ? onStop(stops.get(k(r.to)) || { key: k(r.to), who: r.to }) : onNoDrop(pmap[r.pickupId]))}>
+            <li key={r.key} className={r.to ? 'known' : 'unknown'} onClick={() => (r.to ? onStop(stops.get(k(r.to)) || { key: k(r.to), who: r.to }) : onNoDrop(pmap[r.pickupId], r.ids))}>
               <b>{r.n} {r.sex}</b>{r.tags.length > 0 && <span className="tags">{r.tags.map((t, i) => <span key={t.id}>{i ? ', ' : ''}#{t.tag}{t.color ? <small> ({String(t.color).toLowerCase()})</small> : null}</span>)}</span>}
               <span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''} → {r.to ? [contactLabel(r.to), r.to.city].filter(Boolean).join(', ') : '?'}</span>
               {!r.to && <span className="finish">Details ›</span>}
@@ -731,7 +733,7 @@ function DetailsSheet({ pickup, animals, step0 = 'from', onClose }) {
   const titles = { from: 'Who from?', to: 'Where to?', price: 'Price' }
   return (
     <Sheet full title={titles[step]} onClose={back}>
-      <p className="muted">{animals.length} head · loaded at {pickupPlace(pickup) || contactLabel(pickup.from)}</p>
+      <p className="muted">{animals.length === 1 ? animalLine(animals[0]) : `${animals.length} head`} · loaded at {pickupPlace(pickup) || contactLabel(pickup.from)}</p>
       {step === 'from' && <>
         <ContactInput label="Picked up from" value={from} onChange={setFrom} recent={recent}
           billTo={{ checked: payer === 'pickup', onToggle: () => setPayer(payer === 'pickup' ? 'delivery' : 'pickup') }} />
