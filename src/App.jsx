@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, cleanup, setWhoAmI, removeRecord, when, hasPhoto, migratePhotos, autoEndTrip } from './db'
 import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync, supabase, fetchBlob } from './sync'
 import { Field } from './ui'
-import Truck from './Driver'
+import Truck, { ConfirmDelete } from './Driver'
 import Office from './Office'
 
 const B = import.meta.env.BASE_URL
@@ -160,6 +160,26 @@ function Account({ user }) {
         <p><button className="small danger" onClick={async () => { if (confirm(`Delete ${old.length} test haul(s) from the old version?`)) { for (const r of old) await removeRecord(r.id) } }}>Delete {old.length} old test haul{old.length > 1 ? 's' : ''}</button></p>
       )}
       {msg && <p className="note">{msg}</p>}
+      <EraseAll setMsg={setMsg} />
+    </div>
+  )
+}
+
+// Clear out test data: deletes every record, on both phones once synced.
+function EraseAll({ setMsg }) {
+  const count = useLiveQuery(() => db.loads.count(), [], 0)
+  if (!count) return null
+  return (
+    <div className="erase">
+      <div className="label">Start fresh</div>
+      <p className="muted small">Deletes every animal, stop, trip and bill ({count} records) on this phone and, after it syncs, on the other phone too.</p>
+      <ConfirmDelete label="Erase everything" what="" onDelete={async () => {
+        const ids = (await db.loads.toArray()).map((r) => r.id)
+        for (const id of ids) await removeRecord(id)
+        await db.meta.bulkDelete(['firstShot', 'pendingStart', 'lastMilking'])
+        setMsg(`Erased ${ids.length} records.`)
+        if (backupConfigured()) syncNow().catch(() => {})
+      }} />
     </div>
   )
 }
