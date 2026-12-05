@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { db } from './db'
+import { db, mediaBlob, pack } from './db'
 
 // Shared records for the whole family. Each phone keeps its own copy (works with no
 // signal) and swaps changes with Supabase whenever it's online.
@@ -72,7 +72,8 @@ async function push() {
   }
   const media = await db.media.where('synced').equals(0).toArray()
   for (const m of media) {
-    const { blob, synced, ...meta } = m
+    const { blob: _old, bytes, synced, ...meta } = m
+    const blob = mediaBlob(m)
     let path = m.path
     try {
       if (!path && (!blob || !blob.size)) throw new Error('empty photo, skipped')
@@ -109,7 +110,9 @@ async function pull() {
       if (local && local.synced === 0 && (local.updatedAt || local.at || 0) > (row.data.updatedAt || row.data.at || 0)) continue
       if (local && local.synced === 1 && (local.updatedAt || 0) === (row.data.updatedAt || 0) && t !== 'media') continue
       // Photos come down as a pointer; the picture itself downloads when someone looks at it.
-      const rec = t === 'media' ? { ...row.data, path: row.path, blob: local?.blob || null, synced: 1 } : { ...row.data, synced: 1 }
+      const rec = t === 'media'
+        ? (({ blob, bytes, ...d }) => ({ ...d, path: row.path, ...(local?.bytes ? { bytes: local.bytes, mime: local.mime } : {}), synced: 1 }))(row.data)
+        : { ...row.data, synced: 1 }
       await db[t].put(rec)
       n++
     }
@@ -125,7 +128,9 @@ export function fetchBlob(m) {
   if (!loading.has(m.id)) {
     loading.set(m.id, supabase.storage.from('media').download(m.path).then(async ({ data, error }) => {
       if (error || !data) throw error || new Error('empty file')
-      await db.media.update(m.id, { blob: data })
+      const p = await pack(data)
+      if (!p) throw new Error('empty file')
+      await db.media.update(m.id, p)
       await db.meta.delete('photoError')
       return data
     }).catch(async (e) => {

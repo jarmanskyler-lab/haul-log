@@ -301,3 +301,6 @@ button.outline { color: var(--green); }
 .dock.two .bigplus { gap: 6px; padding: 12px 6px; }
 .dock.two .bigplus span { font-size: 32px; }
 .dock.two .bigplus b, .dock.two .go, .dock.two .outline { white-space: nowrap; font-size: 18px; }
+.needs { color: var(--ink); }
+.needs .bigplace { font-size: 20px; }
+.needs .who { font-weight: 600; color: var(--green); }

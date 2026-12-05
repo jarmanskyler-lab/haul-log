@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, cleanup, setWhoAmI, removeRecord, when } from './db'
+import { db, cleanup, setWhoAmI, removeRecord, when, hasPhoto, migratePhotos } from './db'
 import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync, supabase, fetchBlob } from './sync'
 import { Field } from './ui'
 import Truck from './Driver'
@@ -22,14 +22,15 @@ export default function App() {
   const [syncMsg, setSyncMsg] = useState('')
   const [user, setUser] = useState(undefined)
 
-  useEffect(() => { cleanup() }, [])
+  const [ready, setReady] = useState(false)
+  useEffect(() => { migratePhotos().catch(() => {}).finally(() => { setReady(true); cleanup() }) }, [])
   useEffect(() => {
     if (!backupConfigured()) return setUser(null)
     currentUser().then(setUser)
     const { data } = supabase.auth.onAuthStateChange((_e, session) => setUser(session?.user ?? null))
     return () => data.subscription.unsubscribe()
   }, [])
-  useEffect(() => (user ? startAutoSync((r) => setSyncMsg(r && r.startsWith('Sync problem') ? r : '')) : undefined), [user])
+  useEffect(() => (user && ready ? startAutoSync((r) => setSyncMsg(r && r.startsWith('Sync problem') ? r : '')) : undefined), [user, ready])
 
   if (backupConfigured() && user === undefined) return null
   if (backupConfigured() && !user) return <Shell online={online}><SignIn /></Shell>
@@ -126,7 +127,7 @@ function Account({ user }) {
   const old = useLiveQuery(() => db.loads.filter((r) => !r.kind).toArray(), [], [])
   const photos = useLiveQuery(async () => {
     const ms = await db.media.toArray()
-    return { total: ms.length, here: ms.filter((m) => m.blob).length, waiting: ms.filter((m) => !m.synced).length, missing: ms.filter((m) => !m.blob && m.path) }
+    return { total: ms.length, here: ms.filter(hasPhoto).length, waiting: ms.filter((m) => !m.synced).length, missing: ms.filter((m) => !hasPhoto(m) && m.path) }
   }, [], null)
   const photoErr = useLiveQuery(() => db.meta.get('photoError'), [])
   const checkPhotos = async () => {

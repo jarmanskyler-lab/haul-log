@@ -60,7 +60,11 @@ export async function addEvent(refId, type, fields, files, pos) {
   pos = pos || (await getPosition())
   const ev = { id: uid(), loadId: refId, type, at: Date.now(), by: whoAmI, ...pos, ...fields, synced: 0 }
   const ready = []
-  for (const f of files || []) ready.push({ ...pos, ...f, blob: await solid(await shrink(f.blob)), id: uid(), loadId: f.loadId || refId, eventId: ev.id, synced: 0 })
+  for (const f of files || []) {
+    const { blob, ...rest } = f
+    const p = await pack(await shrink(blob))
+    if (p) ready.push({ ...pos, ...rest, ...p, id: uid(), loadId: f.loadId || refId, eventId: ev.id, synced: 0 })
+  }
   await db.transaction('rw', db.events, db.media, async () => {
     await db.events.put(ev)
     for (const f of ready) await db.media.put(f)
@@ -73,9 +77,9 @@ export async function addPhoto(refId, file, extra, pos) {
   const m = {
     id: uid(), loadId: refId, eventId: null, at: Date.now(), ...pos,
     kind: file.type?.startsWith('video') ? 'video' : 'photo',
-    blob: await solid(await shrink(file)), notes: '', by: whoAmI, ...extra, synced: 0
+    ...(await pack(await shrink(file))), notes: '', by: whoAmI, ...extra, synced: 0
   }
-  if (!m.blob) { await db.meta.put({ key: 'photoError', value: 'A photo came back empty from the camera and was not saved. Please take it again.', at: Date.now() }); return null }
+  if (!m.bytes) { await db.meta.put({ key: 'photoError', value: 'A photo came back empty from the camera and was not saved. Please take it again.', at: Date.now() }); return null }
   await db.media.put(m)
   return m
 }
@@ -129,6 +133,25 @@ export async function undoDelivery(d) {
   }
   await removeRecord(d.id)
 }
+
+// Town and state for a GPS spot, so a pickup shows "Burley, ID" before anyone types it.
+// Uses BigDataCloud's free lookup; needs signal, and is retried later if there isn't any.
+const looked = new Set()
+export async function fillGpsPlace(rec) {
+  if (!rec || rec.lat == null || rec.gpsPlace || looked.has(rec.id) || !navigator.onLine) return
+  looked.add(rec.id)
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000)
+    const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${rec.lat}&longitude=${rec.lng}&localityLanguage=en`, { signal: ctl.signal })
+    const j = await r.json()
+    const state = (j.principalSubdivisionCode || '').split('-')[1] || j.principalSubdivision || ''
+    const city = j.city || j.locality || ''
+    if (!city && !state) return
+    const now = await db.loads.get(rec.id)
+    if (now) await put({ ...now, gpsPlace: { city, state } })
+  } catch { looked.delete(rec.id) }
+}
+export const pickupPlace = (p) => cityState(p?.from) || cityState(p?.gpsPlace)
 
 // Open a closed pickup again to add animals to it.
 export async function reopenPickup(p) {
@@ -275,6 +298,34 @@ export function haulTime(a, b) {
 }
 
 // Photos are shrunk to about 1600 px before saving, so they upload fast on weak signal.
+// Photos are saved as raw bytes, not as Blob/File objects: iPhones often fail
+// with "Error preparing Blob/File data to be stored" when a Blob goes into storage.
+export async function pack(b) {
+  if (!b) return null
+  try { const bytes = await b.arrayBuffer(); return bytes.byteLength ? { bytes, mime: b.type || 'image/jpeg' } : null } catch { return null }
+}
+export const hasPhoto = (m) => !!(m?.bytes || m?.blob)
+const blobCache = new Map()
+export function mediaBlob(m) {
+  if (!m) return null
+  if (m.bytes) {
+    const c = blobCache.get(m.id)
+    if (c && c.bytes === m.bytes) return c.blob
+    const blob = new Blob([m.bytes], { type: m.mime || 'image/jpeg' })
+    blobCache.set(m.id, { bytes: m.bytes, blob })
+    return blob
+  }
+  return m.blob || null
+}
+// One-time move of older photos saved as Blobs over to bytes.
+export async function migratePhotos() {
+  const old = await db.media.filter((m) => !!m.blob).toArray()
+  for (const m of old) {
+    const p = await pack(m.blob)
+    const { blob, ...rest } = m
+    await db.media.put(p ? { ...rest, ...p } : rest)
+  }
+}
 // Copy a picked file into plain memory before saving. iPhones can lose the
 // contents of a camera File saved as-is, which later uploads as an empty file.
 export async function solid(b) {

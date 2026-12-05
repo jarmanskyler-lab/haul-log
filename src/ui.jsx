@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, STATES, contactKey, contactLabel, hasContact } from './db'
+import { db, STATES, contactKey, contactLabel, hasContact, hasPhoto, mediaBlob } from './db'
 import { fetchBlob } from './sync'
 
 export function Field({ label, onChange, ...rest }) {
@@ -85,8 +85,8 @@ export function useBlobUrl(blob) {
   return url
 }
 export function useMediaUrl(m) {
-  useEffect(() => { if (m && !m.blob && m.path) fetchBlob(m) }, [m?.id, m?.blob, m?.path])
-  return useBlobUrl(m?.blob)
+  useEffect(() => { if (m && !hasPhoto(m) && m.path) fetchBlob(m) }, [m?.id, hasPhoto(m), m?.path])
+  return useBlobUrl(mediaBlob(m))
 }
 
 export function Thumb({ m, size }) {

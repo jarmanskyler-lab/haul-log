@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareWithPhotos, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -31,14 +31,15 @@ function TruckHome({ animals, pickups }) {
     .map((p) => ({ p, list: truck.filter((a) => a.pickupId === p.id) }))
     .filter(({ p, list }) => list.length && (!hasContact(p.from) || list.some((a) => !hasContact(a.to))))
     .sort((a, b) => b.p.closedAt - a.p.closedAt)
+  useEffect(() => { needs.forEach(({ p }) => fillGpsPlace(p)) }, [needs.map(({ p }) => p.id + (p.gpsPlace ? 1 : 0)).join()])
   const wet = truck.filter(needsMilking)
   const lastMilk = useLiveQuery(() => db.meta.get('lastMilking'), [])
   const since = Math.max(lastMilk?.value || 0, Math.min(...wet.map((a) => a.pickedUpAt)))
   const milkDue = wet.length && Date.now() - since > 12 * 36e5
   const [cam, openCam] = useCamera(async (fs) => {
     // Saved on the phone (not just in memory) so animal 1 survives the iPhone reloading the page after the camera.
-    const blobs = (await Promise.all(fs.map(solid))).filter(Boolean)
-    await db.meta.put({ key: 'firstShot', value: blobs })
+    const packed = (await Promise.all(fs.map(pack))).filter(Boolean)
+    await db.meta.put({ key: 'firstShot', value: packed })
     await openPickup()
   })
 
@@ -53,9 +54,10 @@ function TruckHome({ animals, pickups }) {
 
       {needs.map(({ p, list }) => (
         <button key={p.id} className="needs" onClick={() => setDetails(p)}>
-          <div className="row"><b>Needs details</b><span className="pill gold">{list.length} head</span></div>
+          <div className="row"><b className="bigplace">{pickupPlace(p) || 'Location not known yet'}</b><span className="pill gold">{list.length} head</span></div>
+          {(p.from?.address || p.from?.name) && <div className="who">{[p.from.address, p.from.name].filter(Boolean).join(' · ')}</div>}
           <div className="strip">{list.slice(0, 6).map((a) => <AnimalChip key={a.id} a={a} />)}</div>
-          <span className="muted">Picked up {when(p.closedAt)}{hasContact(p.from) ? ` from ${contactLabel(p.from)}` : ''}{cityState(p.from) ? `, ${cityState(p.from)}` : ''}. Tap to add where they're going.</span>
+          <span className="muted">Loaded {when(p.closedAt)} · <b>Needs details.</b> Tap to add who, where to and price.</span>
         </button>
       ))}
 
@@ -120,7 +122,11 @@ function Loading({ pickup, animals }) {
   const shoot = (role, kind = 'image/*') => { camFor.current = role; openCam(kind) }
 
   useEffect(() => {
-    db.meta.get('firstShot').then((r) => { if (r?.value?.length) { db.meta.delete('firstShot'); startDraft(r.value) } })
+    db.meta.get('firstShot').then((r) => {
+      if (!r?.value?.length) return
+      db.meta.delete('firstShot')
+      startDraft(r.value.map((p) => (p.bytes ? new Blob([p.bytes], { type: p.mime }) : p)))
+    })
   }, [pickup.id])
 
   const saveDraft = async () => {
@@ -269,7 +275,11 @@ export function EditAnimalSheet({ a, onClose, extra }) {
 // ---------- needs details: who from, where to, bill to, price, then texts ----------
 function DetailsSheet({ pickup, animals, onClose }) {
   const recent = useRecentContacts()
-  const [from, setFrom] = useState(pickup.from || emptyContact())
+  // Start with the town GPS found, so only the name usually needs typing.
+  const [from, setFrom] = useState(() => {
+    const f = pickup.from || emptyContact()
+    return f.city || f.state ? f : { ...f, city: pickup.gpsPlace?.city || '', state: pickup.gpsPlace?.state || '' }
+  })
   const [step, setStep] = useState('details')
   const apply = useRef(null)
   const next = async () => {
@@ -390,7 +400,7 @@ export function TextCard({ who, role, animals, text: initial, label = 'Text' }) 
   const [sent, setSent] = useState(false)
   const send = async () => {
     const blobs = []
-    for (const a of animals) { const m = await db.media.where('loadId').equals(a.id).first(); const b = m && (m.blob || (await fetchBlob(m))); if (b) blobs.push(b) }
+    for (const a of animals) { const m = await db.media.where('loadId').equals(a.id).first(); const b = m && (mediaBlob(m) || (await fetchBlob(m))); if (b) blobs.push(b) }
     const ok = await shareWithPhotos(text, blobs)
     if (!ok) location.href = smsLink(who.phone, text)
     setSent(true)
