@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
-  db, put, putMany, all, removeRecord, animalLine, contactLabel, contactKey, hasContact, emptyContact,
+  db, put, putMany, all, removeRecord, animalLine, contactLabel, cityState, contactKey, hasContact, emptyContact,
   payerOf, chargeOf, money, billText, smsLink, when, where, haulTime, KEEP_DAYS, deletePickup, undoDelivery
 } from './db'
 import { Field, Seg, Sheet, Thumb, useFirstPhoto, MediaGrid, ContactInput, useRecentContacts } from './ui'
@@ -63,8 +63,8 @@ function AnimalRow({ a, from, onTap }) {
       <Thumb m={m} size={64} />
       <div>
         <div className="row"><b>{animalLine(a)}</b><span className={'pill ' + status(a).replace(' ', '').toLowerCase()}>{status(a)}</span></div>
-        <div className="muted small">{contactLabel(from)} → {contactLabel(a.to)}</div>
-        <div className="muted small">{when(a.pickedUpAt)}{chargeOf(a) != null ? ` · ${money(chargeOf(a))}` : ''}</div>
+        <div className="route-line">{cityState(from) || contactLabel(from)} → {hasContact(a.to) ? cityState(a.to) || contactLabel(a.to) : 'not set'}</div>
+        <div className="muted small">{contactLabel(from)} → {hasContact(a.to) ? contactLabel(a.to) : '?'} · {when(a.pickedUpAt)}{chargeOf(a) != null ? ` · ${money(chargeOf(a))}` : ''}</div>
       </div>
     </li>
   )
@@ -208,7 +208,7 @@ function TripSheet({ t, animals, pickups, onClose }) {
           if (s.off) count -= s.off.length
           return (
             <li key={s.id}>
-              <b>{s.kind}</b>{s.who ? ` · ${contactLabel(s.who)}` : ''} <span className="muted">{when(s.at)}{s.by ? ` · by ${s.by}` : ''}</span>{s.gps?.lat != null && <> · <a href={`https://www.google.com/maps?q=${s.gps.lat},${s.gps.lng}`} target="_blank" rel="noreferrer">map</a></>}
+              <b>{s.kind}</b>{s.who ? ` · ${contactLabel(s.who)}${cityState(s.who) ? `, ${cityState(s.who)}` : ''}` : ''} <span className="muted">{when(s.at)}{s.by ? ` · by ${s.by}` : ''}</span>{s.gps?.lat != null && <> · <a href={`https://www.google.com/maps?q=${s.gps.lat},${s.gps.lng}`} target="_blank" rel="noreferrer">map</a></>}
               {(s.got || s.off) && <div className="small">{(s.got || s.off).map(animalLine).join(', ')}</div>}
               {s.notes && <p className="note">{s.notes}</p>}
               {(s.got || s.off) && <div className="muted small">On the truck after: {count} head</div>}

@@ -32,7 +32,8 @@ export const KEEP_DAYS = 60
 export const BUSINESS = 'Steve Jarman Livestock Transportation'
 
 // ---------- people ----------
-export const emptyContact = () => ({ name: '', phone: '', address: '', state: '' })
+export const emptyContact = () => ({ name: '', phone: '', address: '', city: '', state: '' })
+export const cityState = (c) => [c?.city, c?.state].filter(Boolean).join(', ')
 export const contactKey = (c) => (c?.phone ? c.phone.replace(/\D/g, '').slice(-10) : (c?.name || '').trim().toLowerCase()) || ''
 export const contactLabel = (c) => c?.name || c?.phone || c?.address || 'Not set'
 export const hasContact = (c) => !!(c && (c.name || c.phone || c.address))
@@ -194,7 +195,7 @@ const time = (t) => new Date(t || Date.now()).toLocaleString('en-US', { weekday:
 const byTime = (animals) => [...animals].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
 const list = (animals) => byTime(animals).map((a) => `- ${animalLine(a)}`).join('\n')
 const head = (animals) => `${animals.length} head`
-const place = (c) => [c?.address, c?.state].filter(Boolean).join(', ') || contactLabel(c)
+const place = (c) => [c?.city || c?.address, c?.state].filter(Boolean).join(', ') || contactLabel(c)
 const sign = `\n- Steve, ${BUSINESS}`
 
 export function pickupTextForSeller(pickup, animals) {
@@ -202,7 +203,7 @@ export function pickupTextForSeller(pickup, animals) {
   return `Hi ${first(pickup.from?.name)}, picked up ${head(animals)} ${time(pickup.closedAt)}:\n${list(animals)}\nHeaded to ${dests}.${sign}`
 }
 export function pickupTextForBuyer(pickup, animals, to) {
-  return `Hi ${first(to?.name)}, this is Steve with ${BUSINESS}. I picked up your ${head(animals)} from ${place(pickup.from)} ${time(pickup.closedAt)}:\n${list(animals)}\nI'll text when I'm close.${sign}`
+  return `Hi ${first(to?.name)}, this is Steve with ${BUSINESS}. I picked up your ${head(animals)} from ${contactLabel(pickup.from)}${cityState(pickup.from) ? ` in ${cityState(pickup.from)}` : ''} ${time(pickup.closedAt)}:\n${list(animals)}\nI'll text when I'm close.${sign}`
 }
 export function deliveredText(to, animals, at) {
   return `Hi ${first(to?.name)}, delivered ${head(animals)} ${time(at)}:\n${list(animals)}\nThanks for the business!${sign}`
@@ -252,7 +253,7 @@ export function getPosition() {
     )
   })
 }
-const placeStr = (x) => (x?.lat != null ? `${x.lat},${x.lng}` : [x?.address, x?.state].filter(Boolean).join(', '))
+const placeStr = (x) => (x?.lat != null ? `${x.lat},${x.lng}` : [x?.address, x?.city, x?.state].filter(Boolean).join(', '))
 export function mapsLink(p) {
   const q = placeStr(p)
   return q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}` : null

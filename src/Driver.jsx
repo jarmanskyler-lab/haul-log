@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
-  animalLine, contactLabel, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
+  animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareWithPhotos, mapsLink,
   getPosition, when, removeRecord, deletePickup, solid, SEXES, COLORS, YARDS
 } from './db'
@@ -55,7 +55,7 @@ function TruckHome({ animals, pickups }) {
         <button key={p.id} className="needs" onClick={() => setDetails(p)}>
           <div className="row"><b>Needs details</b><span className="pill gold">{list.length} head</span></div>
           <div className="strip">{list.slice(0, 6).map((a) => <AnimalChip key={a.id} a={a} />)}</div>
-          <span className="muted">Picked up {when(p.closedAt)}{hasContact(p.from) ? ` from ${contactLabel(p.from)}` : ''}. Tap to add where they're going.</span>
+          <span className="muted">Picked up {when(p.closedAt)}{hasContact(p.from) ? ` from ${contactLabel(p.from)}` : ''}{cityState(p.from) ? `, ${cityState(p.from)}` : ''}. Tap to add where they're going.</span>
         </button>
       ))}
 
@@ -80,7 +80,7 @@ function DropCard({ g, onDeliver }) {
   return (
     <section className="box group">
       <div className="row" onClick={() => setOpen(!open)}>
-        <b>To {contactLabel(g.to)}{g.to?.state ? ` · ${g.to.state}` : ''}</b>
+        <div><b>To {contactLabel(g.to)}</b>{cityState(g.to) && <div className="place">{cityState(g.to)}</div>}</div>
         <span className="pill">{g.animals.length} head {open ? '▴' : '▾'}</span>
       </div>
       <div className="strip" onClick={() => setOpen(!open)}>{g.animals.map((a) => <AnimalChip key={a.id} a={a} />)}</div>

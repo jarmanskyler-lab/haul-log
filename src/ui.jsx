@@ -117,7 +117,7 @@ export function ContactInput({ label, value, onChange, recent = [], showPlace = 
   const set = (k) => (x) => onChange({ ...v, [k]: x })
   const picks = recent.filter((c) => hasContact(c) && contactKey(c) !== contactKey(v)).slice(0, 6)
   const [more, setMore] = useState(false)
-  const showAddr = showPlace && (more || v.address || v.state)
+  const showAddr = showPlace && (more || v.address)
   return (
     <div className="contact-input">
       {label && <div className="label">{label}</div>}
@@ -128,10 +128,12 @@ export function ContactInput({ label, value, onChange, recent = [], showPlace = 
       )}
       <Field label="Name" value={v.name} onChange={set('name')} />
       <Field label="Phone" type="tel" value={v.phone} onChange={set('phone')} />
-      {showAddr ? <>
-        <Field label="Place or address" value={v.address} onChange={set('address')} />
+      {showPlace && <div className="citystate">
+        <Field label="City" value={v.city} onChange={set('city')} />
         <Select label="State" value={v.state || ''} options={['', ...STATES]} onChange={set('state')} />
-      </> : showPlace && <button type="button" className="link" onClick={() => setMore(true)}>＋ Address</button>}
+      </div>}
+      {showAddr ? <Field label="Street address or ranch" value={v.address} onChange={set('address')} />
+        : showPlace && <button type="button" className="link" onClick={() => setMore(true)}>＋ Street address</button>}
     </div>
   )
 }
