@@ -434,3 +434,23 @@ button.unload:disabled { opacity: .4; }
 .chg { font-size: 13px; }
 .rrow.atnow .rail i { background: #dc2626 !important; border-color: #dc2626 !important; box-shadow: 0 0 0 4px #dc262633; }
 .youarehere { margin: 2px 0 2px 32px; }
+/* route rail: gray = been, red = now, light dashed = ahead */
+.rrow.past .rail::after { background: #9ca3af; }
+.rrow.ahead .rail::after { background: none; border-left: 2px dashed #d1d5db; width: 0; }
+.rrow.nowrow { padding: 0; min-height: 30px; align-items: stretch; }
+.rrow.nowrow .rail { justify-content: center; }
+.rrow.nowrow .rail::before { content: ''; flex: 1; border-left: 2px dashed #dc2626; }
+.rrow.nowrow .rail::after { background: none; border-left: 2px dashed #d1d5db; width: 0; margin-top: 0; }
+.rrow.nowrow .rail i { width: 10px; height: 10px; background: #dc2626; margin: 0; box-shadow: 0 0 0 4px #dc262633; }
+.rrow.nowrow .hn { align-self: center; color: #dc2626; font-size: 12px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; }
+.rrow.past:has(+ .nowrow) .rail::after { border-left: 2px dashed #dc2626; background: none; width: 0; }
+/* animals log */
+.alog { list-style: none; padding: 0; margin: 0; }
+.alog li { display: flex; gap: 10px; align-items: center; padding: 7px 2px; border-top: 1px solid #e5e7eb; cursor: pointer; }
+.alog li:first-child { border-top: 0; }
+.alog .al { flex: 1; min-width: 0; }
+.alog b { font-size: 15px; }
+.alog .leg { font-size: 13px; color: #4b5563; }
+.alog .tagon, .alog .tagpaid { margin-left: 6px; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 8px; background: #e7f4ec; color: var(--green); }
+.alog .tagpaid { background: #f3f4f6; color: #6b7280; }
+.alog .miss { color: #dc2626; font-weight: 700; }

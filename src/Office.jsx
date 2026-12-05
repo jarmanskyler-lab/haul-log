@@ -23,13 +23,14 @@ const status = (a) => (a.paid ? 'Paid' : a.deliveredAt ? 'Delivered' : a.pickedU
 function Animals({ animals, pickups }) {
   const [edit, setEdit] = useState(null)
   const [route, setRoute] = useState(null)
-  // Just what's on the truck. Delivered animals move to Bills (paid or unpaid).
-  const shown = animals.filter((a) => a.pickedUpAt && !a.deliveredAt).sort((a, b) => b.createdAt - a.createdAt)
+  // A record of everything that has been on the trailer, newest first.
+  const shown = animals.filter((a) => a.pickedUpAt).sort((a, b) => b.pickedUpAt - a.pickedUpAt)
+  const on = shown.filter((a) => !a.deliveredAt).length
   return (
     <div>
-      <h3>On the truck{shown.length ? ` · ${shown.length} head` : ''}</h3>
-      {!shown.length && <p className="empty">Truck is empty. Delivered animals are in Bills.</p>}
-      <ul className="alist">
+      <h3>Animals · {shown.length} head{on ? ` · ${on} on now` : ''}</h3>
+      {!shown.length && <p className="empty">Nothing loaded yet.</p>}
+      <ul className="alog">
         {shown.map((a) => <AnimalRow key={a.id} a={a} from={pickups[a.pickupId]?.from} onTap={() => setEdit(a)} />)}
       </ul>
       {edit && (
@@ -51,15 +52,18 @@ function Animals({ animals, pickups }) {
   )
 }
 
+const md = (t) => (t ? new Date(t).toLocaleDateString([], { month: 'numeric', day: 'numeric' }) : '')
+const placeName = (c) => (c?.name || '').trim() || cityState(c) || contactLabel(c)
+
 function AnimalRow({ a, from, onTap }) {
   const m = useFirstPhoto(a.id)
+  const onNow = !a.deliveredAt
   return (
-    <li onClick={onTap}>
-      <Thumb m={m} size={64} />
-      <div>
-        <b>{animalLine(a)}</b>
-        <div className="route-line">{cityState(from) || contactLabel(from)} → {hasContact(a.to) ? cityState(a.to) || contactLabel(a.to) : 'not set'}</div>
-        <div className="muted small">{contactLabel(from)} → {hasContact(a.to) ? contactLabel(a.to) : '?'} · {when(a.pickedUpAt)}{chargeOf(a) != null ? ` · ${money(chargeOf(a))}` : ''}</div>
+    <li onClick={onTap} className={onNow ? 'onnow' : ''}>
+      <Thumb m={m} size={40} />
+      <div className="al">
+        <div><b>{animalLine(a)}</b>{onNow && <span className="tagon">on trailer</span>}{a.paid && <span className="tagpaid">paid</span>}</div>
+        <div className="leg">{placeName(from) || '?'} {md(a.pickedUpAt)} → {hasContact(a.to) ? placeName(a.to) : <span className="miss">where to?</span>}{a.deliveredAt ? ` ${md(a.deliveredAt)}` : ''}</div>
       </div>
     </li>
   )

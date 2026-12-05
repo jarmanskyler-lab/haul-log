@@ -306,7 +306,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           </div>
         </div>
       ))}
-      {!atStop && !atLast && <div className="youarehere"><span>You are here{here && town?.city ? ` · near ${[town.city, town.state].filter(Boolean).join(', ')}` : ''}</span></div>}
+      {!atStop && !atLast && <div className="rrow nowrow"><div className="rail"><i /></div><div className="hn">You are here{here && town?.city ? ` · near ${[town.city, town.state].filter(Boolean).join(', ')}` : ''}</div></div>}
       {order.map((s, i) => (
         <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '') + (atStop === s ? ' atnow' : '')} onClick={() => onStop(s)}>
           <div className="rail"><i /></div>
