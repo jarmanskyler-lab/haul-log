@@ -115,7 +115,7 @@ export async function currentTrip() {
 // empties, until someone taps "Back in Ellensburg".
 export const HOME = 'Ellensburg'
 export async function closeTripIfEmpty() {}
-const HOME_GPS = { lat: 46.9965, lng: -120.5478 }
+export const HOME_GPS = { lat: 46.9965, lng: -120.5478 }
 const lastStop = (t, animals) => Math.max(t.startedAt, ...animals.filter((a) => a.tripId === t.id).map((a) => a.deliveredAt || a.pickedUpAt || 0))
 // Ends the trip by itself: truck empty and the phone within 15 miles of Ellensburg.
 // Phones only let a web app check while it's open, so it runs on open and every few minutes.

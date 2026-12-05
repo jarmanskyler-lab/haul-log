@@ -454,3 +454,9 @@ button.unload:disabled { opacity: .4; }
 .alog .tagon, .alog .tagpaid { margin-left: 6px; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 8px; background: #e7f4ec; color: var(--green); }
 .alog .tagpaid { background: #f3f4f6; color: #6b7280; }
 .alog .miss { color: #dc2626; font-weight: 700; }
+/* on the road: red dashes grow toward the next stop */
+.rrow.past.going .rail { position: relative; }
+.rrow.past.going .rail::after { width: 2px; border: 0; background:
+  repeating-linear-gradient(#dc2626 0 5px, transparent 5px 9px) top / 100% var(--prog) no-repeat,
+  repeating-linear-gradient(#d1d5db 0 5px, transparent 5px 9px); }
+.rrow.past.going .rail em { position: absolute; left: 50%; top: calc(21px + (100% - 21px) * var(--prog-n, 0.5)); width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #dc2626; box-shadow: 0 0 0 4px #dc262633; }

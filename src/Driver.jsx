@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareFiles, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, planPickup, geocode, milesBetween, undoDelivery, placeAt, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, HOME_GPS, endTrip, planPickup, geocode, milesBetween, undoDelivery, placeAt, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -279,6 +279,10 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
   // Where you are: at a stop (within half a mile) or on the road between two.
   const atStop = here && order.find((s) => geo[s.key] && milesBetween(here, geo[s.key]) < 0.5)
   const atLast = here && last?.pickup?.lat != null && milesBetween(here, last.pickup) < 0.5
+  // On the road: red dashes fill in from the last stop as you get closer to the next one.
+  const lastPos = last?.pickup?.lat != null ? last.pickup : last?.delivery?.lat != null ? last.delivery : last?.key === 'start' ? HOME_GPS : null
+  const nextPos = order[0] && geo[order[0].key]
+  const prog = !here || atStop || atLast ? null : lastPos && nextPos ? Math.max(0.08, Math.min(0.92, 1 - milesBetween(here, nextPos) / Math.max(0.1, milesBetween(lastPos, nextPos)))) : 0.5
   const whereTxt = !here ? 'Location off or not found yet'
     : atStop ? `At ${contactLabel(atStop.who)}`
     : atLast ? `At ${last.name || last.place}`
@@ -297,8 +301,8 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
         </ul> : <div className="pl">Empty</div>}
       </div>
       {past.map((s) => (
-        <div key={s.key} className={'rrow past' + (atLast && s === last ? ' atnow' : '')} onClick={() => (s.pickup && !s.name ? onFixFrom(s.pickup) : s.plus || s.minus ? onPast(s) : null)}>
-          <div className="rail"><i /></div>
+        <div key={s.key} className={'rrow past' + (atLast && s === last ? ' atnow' : '') + (prog != null && s === last ? ' going' : '')} style={prog != null && s === last ? { '--prog': `${Math.round(prog * 100)}%`, '--prog-n': prog.toFixed(2) } : undefined} onClick={() => (s.pickup && !s.name ? onFixFrom(s.pickup) : s.plus || s.minus ? onPast(s) : null)}>
+          <div className="rail"><i />{prog != null && s === last && <em />}</div>
           <div className="rt">
             <div className="rtop"><span><b>{s.name || <span className="miss">Who? Tap to add</span>}</b>{s.place || s.sub ? <span className="pl"> · {s.place || s.sub}</span> : null}</span>{(s.plus || s.minus) && <span className="chev">›</span>}</div>
             <div className="tm">{timeOnly(s.at)}</div>
@@ -306,7 +310,6 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           </div>
         </div>
       ))}
-      {!atStop && !atLast && <div className="rrow nowrow"><div className="rail"><i /></div><div className="hn">You are here{here && town?.city ? ` · near ${[town.city, town.state].filter(Boolean).join(', ')}` : ''}</div></div>}
       {order.map((s, i) => (
         <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '') + (atStop === s ? ' atnow' : '')} onClick={() => onStop(s)}>
           <div className="rail"><i /></div>
