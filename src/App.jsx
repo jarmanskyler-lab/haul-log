@@ -55,7 +55,7 @@ function Shell({ online, onGear, children }) {
   return (
     <div className="app">
       <header>
-        <div className="brand"><img src={import.meta.env.BASE_URL + 'mark-cream.svg'} alt="JH" /><h1><small>Steve Jarman</small>Livestock Transportation</h1></div>
+        <div className="brand"><img src={import.meta.env.BASE_URL + 'mark-green.svg'} alt="JH" /><h1><small>Steve Jarman</small>Livestock Transportation</h1></div>
         <div className="hright">
           {!online && <span className="net down">No signal · saving</span>}
           {onGear && <button className="gear" onClick={onGear} aria-label="Account and sync">⚙</button>}

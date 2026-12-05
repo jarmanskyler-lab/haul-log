@@ -266,3 +266,18 @@ button.outline { background: #fff; color: var(--green); border: 2px solid var(--
 .stop-actions { display: flex; gap: 18px; align-items: center; }
 .stop-actions .del { margin: 0; }
 .timeline .del { margin: 4px 0 0; }
+
+/* ===== white + green theme (Skyler's pick, 2026-12-04) ===== */
+:root { --tan: #ffffff; --green: #1a7a4c; --green2: #14603b; --go: #1a7a4c; --ink: #111827; --line: #e5e7eb; --gold: #f59e0b; --muted: #4b5563; --red: #b42318; }
+body { background: #fff; }
+header { background: #fff; color: var(--ink); border-bottom: 3px solid var(--green); }
+header h1 small { color: var(--green); }
+.gear { color: var(--ink); }
+.net.up { background: #e8f5ee; }
+.box, .alist li, .loaded li, .owed-total { box-shadow: 0 0 0 1px var(--line); }
+.field input, .field select, .field textarea { background: #f9fafb; }
+.tabbar button.on { background: #e8f5ee; color: var(--green); }
+.needs { background: #fffbeb; }
+.box.inner, .textcard pre.preview-text, .note { background: #f6f8f7; }
+.dock { background: linear-gradient(#ffffff00, #fff 30%); }
+.chips.recent button { background: #f3f4f6; }

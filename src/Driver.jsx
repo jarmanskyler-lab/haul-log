@@ -147,7 +147,7 @@ function Loading({ pickup, animals }) {
       {!draft && (
         <div className="dock two">
           <button className="bigplus" onClick={() => shoot('new')}><span>＋</span><b>Add animal</b></button>
-          <button className="go big" onClick={done}>Done loading</button>
+          <button className="outline big" onClick={done}>Done loading</button>
         </div>
       )}
       {draft && (
@@ -160,7 +160,7 @@ function Loading({ pickup, animals }) {
           onRemovePhoto={(i) => setDraft((d) => ({ ...d, blobs: d.blobs.filter((_, j) => j !== i) }))}
           onCancel={() => setDraft(null)}
           footer={<>
-            <button className="primary big" onClick={addAnother}>＋ Add another</button>
+            <button className="outline big" onClick={addAnother}>＋ Add another</button>
             <button className="go big" onClick={done}>Done</button>
           </>}
         />
