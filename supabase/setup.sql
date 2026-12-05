@@ -32,3 +32,7 @@ create policy "team files read"   on storage.objects for select to authenticated
 create policy "team files write"  on storage.objects for insert to authenticated with check (bucket_id = 'media');
 create policy "team files update" on storage.objects for update to authenticated using (bucket_id = 'media');
 create policy "team files delete" on storage.objects for delete to authenticated using (bucket_id = 'media');
+
+-- Newer projects need table permissions granted to signed-in users explicitly.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table loads, events, media to authenticated;
