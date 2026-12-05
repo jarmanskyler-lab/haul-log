@@ -512,3 +512,21 @@ button.unload:disabled { opacity: .4; }
 :root { --green: #3a7850; --green2: #2e6140; --go: #3a7850; --ink: #1c201e; }
 header { border-bottom: 3px solid var(--green); }
 .brand img.logo { width: auto; height: 46px; display: block; }
+/* Logo font for big type; phone font stays for small text and typing */
+:root { --brand-font: 'Barlow Condensed', system-ui, sans-serif; }
+h2, h3, .sheet-top h2, .htop b, .rrow .rt > .rtop b, .dhead b, .bigplus, button.big, .tabbar span, .label, .label.big, .owed-total strong, .owed-total .needp, .placelist b, .alog b, .det {
+  font-family: var(--brand-font); letter-spacing: .02em;
+}
+h2, .sheet-top h2 { font-weight: 700; font-size: 26px; }
+h3 { font-weight: 700; font-size: 22px; }
+.htop b { font-weight: 700; font-size: 20px !important; }
+.rrow .rt > .rtop b { font-weight: 700; font-size: 18px; }
+.dhead b { font-weight: 700; font-size: 17px !important; }
+.bigplus, button.big { font-weight: 700; font-size: 22px; letter-spacing: .04em; }
+.bigplus b { font-weight: 700; }
+.tabbar span { font-weight: 600; font-size: 14px; letter-spacing: .04em; }
+.label, .label.big { font-weight: 700; font-size: 18px; }
+.placelist b, .alog b { font-weight: 700; font-size: 18px; }
+.det { font-weight: 700; font-size: 16px; }
+.owed-total strong { font-weight: 700; font-size: 36px; }
+.owed-total .needp { font-weight: 700; font-size: 26px; }
