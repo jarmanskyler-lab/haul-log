@@ -7,6 +7,7 @@ import {
   getPosition, when, haulTime, SEXES, COLORS, TYPES, YARDS, DOCS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
+import { fetchBlob } from './sync'
 
 export default function Driver() {
   const pickups = useLiveQuery(() => all('pickup'), [], [])
@@ -343,7 +344,7 @@ export function TextCard({ who, role, animals, text: initial, label = 'Text' }) 
   const [sent, setSent] = useState(false)
   const withPhotos = async () => {
     const blobs = []
-    for (const a of animals) { const m = await db.media.where('loadId').equals(a.id).first(); if (m?.blob) blobs.push(m.blob) }
+    for (const a of animals) { const m = await db.media.where('loadId').equals(a.id).first(); const b = m && (m.blob || (await fetchBlob(m))); if (b) blobs.push(b) }
     const ok = await shareWithPhotos(text, blobs)
     if (!ok) location.href = smsLink(who.phone, text)
     setSent(true)

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, cleanup, setWhoAmI, removeRecord, when } from './db'
-import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync, supabase } from './sync'
+import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync, supabase, fetchBlob } from './sync'
 import { Field } from './ui'
 import Driver from './Driver'
 import Office from './Office'
@@ -122,6 +122,17 @@ function Account({ user }) {
   const pending = useLiveQuery(async () => (await db.loads.where('synced').equals(0).count()) + (await db.events.where('synced').equals(0).count()) + (await db.media.where('synced').equals(0).count()), [], 0)
   const last = useLiveQuery(() => db.meta.get('lastSync'), [])
   const old = useLiveQuery(() => db.loads.filter((r) => !r.kind).toArray(), [], [])
+  const photos = useLiveQuery(async () => {
+    const ms = await db.media.toArray()
+    return { total: ms.length, here: ms.filter((m) => m.blob).length, waiting: ms.filter((m) => !m.synced).length, missing: ms.filter((m) => !m.blob && m.path) }
+  }, [], null)
+  const photoErr = useLiveQuery(() => db.meta.get('photoError'), [])
+  const checkPhotos = async () => {
+    setMsg('Downloading photos…')
+    let ok = 0
+    for (const m of photos?.missing || []) if (await fetchBlob(m)) ok++
+    setMsg(`Downloaded ${ok} of ${photos?.missing?.length || 0}.`)
+  }
   const run = async () => { setMsg('Syncing…'); try { setMsg((await syncNow()) || 'Up to date.') } catch (e) { setMsg(e.message) } }
   return (
     <div className="box">
@@ -129,8 +140,11 @@ function Account({ user }) {
       {backupConfigured() ? <>
         <p className="muted">Signed in as {user?.user_metadata?.name} ({user?.email})</p>
         <p>{pending ? `${pending} change${pending > 1 ? 's' : ''} waiting for signal.` : 'Everything is shared.'} {last ? `Last synced ${when(last.value)}.` : ''}</p>
+        {photos && <p>Photos: {photos.total} total, {photos.here} on this phone{photos.waiting ? `, ${photos.waiting} waiting to upload` : ''}{photos.missing.length ? `, ${photos.missing.length} not downloaded yet` : ''}.</p>}
+        {photoErr && <p className="note">Photo problem: {photoErr.value}</p>}
         <div className="actions">
           <button className="primary" onClick={run}>Sync now</button>
+          {photos?.missing.length > 0 && <button onClick={checkPhotos}>Download photos</button>}
           <button onClick={() => confirm('Sign out on this phone?') && signOut()}>Sign out</button>
         </div>
       </> : <p>Not switched on. Everything is saved on this phone.</p>}

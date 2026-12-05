@@ -117,9 +117,14 @@ export function fetchBlob(m) {
   if (!supabase || !m?.path) return Promise.resolve(null)
   if (!loading.has(m.id)) {
     loading.set(m.id, supabase.storage.from('media').download(m.path).then(async ({ data, error }) => {
-      if (error || !data) return null
+      if (error || !data) throw error || new Error('empty file')
       await db.media.update(m.id, { blob: data })
+      await db.meta.delete('photoError')
       return data
+    }).catch(async (e) => {
+      const msg = e?.message || String(e)
+      await db.meta.put({ key: 'photoError', value: `${msg} (${m.path})`, at: Date.now() })
+      return null
     }).finally(() => loading.delete(m.id)))
   }
   return loading.get(m.id)
