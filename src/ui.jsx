@@ -38,10 +38,10 @@ export function Seg({ options, value, onChange }) {
   )
 }
 
-export function Sheet({ title, onClose, children }) {
+export function Sheet({ title, onClose, children, full }) {
   return (
-    <div className="sheet-bg" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+    <div className={full ? 'sheet-bg page-bg' : 'sheet-bg'} onClick={full ? undefined : onClose}>
+      <div className={full ? 'sheet page' : 'sheet'} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-top">
           <button type="button" className="backbtn" onClick={onClose}>‹ Back</button>
           {title && <h2>{title}</h2>}

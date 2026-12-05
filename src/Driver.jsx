@@ -86,7 +86,7 @@ function TruckHome({ animals, pickups }) {
 function LoadSheet({ pickup, animals, onDetails, onClose }) {
   const [edit, setEdit] = useState(null)
   return (
-    <Sheet title={pickupPlace(pickup) || 'Load'} onClose={onClose}>
+    <Sheet full title={pickupPlace(pickup) || 'Load'} onClose={onClose}>
       <p className="muted">{[pickup.from?.name, pickup.from?.address].filter(Boolean).join(' · ') || 'Pickup contact not added yet'} · loaded {when(pickup.closedAt)}</p>
       <ul className="loadlist">
         {animals.map((a) => <LoadRow key={a.id} a={a} onTap={() => setEdit(a)} />)}

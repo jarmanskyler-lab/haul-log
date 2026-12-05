@@ -328,3 +328,7 @@ button.outline { color: var(--green); }
 .loadlist b { font-size: 17px; }
 .loadlist .drop { font-weight: 700; color: var(--green); font-size: 15px; margin-top: 2px; }
 .loadlist .drop.unset { color: #b45309; }
+/* A full screen (not a pop-up) */
+.page-bg { background: var(--tan); align-items: stretch; z-index: 15; }
+.page { max-height: none; height: 100%; border-radius: 0; padding-top: max(16px, env(safe-area-inset-top)); }
+.page .sheet-top h2 { font-size: 24px; }
