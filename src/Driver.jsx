@@ -225,10 +225,10 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
         <div key={s.key} className="rrow past" onClick={() => (s.pickup && !s.name ? onFixFrom(s.pickup) : s.plus || s.minus ? onPast(s) : null)}>
           <div className="rail"><i /></div>
           <div className="rt">
-            <b>{s.name || <span className="miss">Who? Tap to add</span>}</b>{s.place || s.sub ? <span className="pl"> · {s.place || s.sub}</span> : null}
+            <div className="rtop"><span><b>{s.name || <span className="miss">Who? Tap to add</span>}</b>{s.place || s.sub ? <span className="pl"> · {s.place || s.sub}</span> : null}</span>{(s.plus || s.minus) && <span className="chev">›</span>}</div>
+            <div className="tm">{timeOnly(s.at)}</div>
             {(s.plus || s.minus) && <div className="chg">{s.plus && <span className="on">{changeLine(s.plus, '+')}</span>}{s.minus && <span className="off">{changeLine(s.minus, '−')}</span>}</div>}
           </div>
-          <div className="tm">{timeOnly(s.at)}</div>
         </div>
       ))}
       <div className="here">
@@ -246,7 +246,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
         <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '')} onClick={() => onStop(s)}>
           <div className="rail"><i /></div>
           <div className="rt">
-            <div className="rtop"><span><b>{contactLabel(s.who)}</b>{cityState(s.who) && <span className="pl"> · {cityState(s.who)}</span>}</span>{i === 0 && <span className="det">Details ›</span>}</div>
+            <div className="rtop"><span><b>{contactLabel(s.who)}</b>{cityState(s.who) && <span className="pl"> · {cityState(s.who)}</span>}</span><span className={i === 0 ? 'det' : 'chev'}>{i === 0 ? 'Details ›' : '›'}</span></div>
             <div className="chg">
               {s.group && <span className="off">{changeLine(s.group.animals, '−')}</span>}
               {s.planned && <span className="on">load</span>}
