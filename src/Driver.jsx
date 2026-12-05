@@ -264,9 +264,9 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
   // On the trailer, grouped by sex + where they got on + where they get off.
   const onboard = [...truck.reduce((m, a) => {
     const p = pmap[a.pickupId]
-    const key = a.tag ? a.id : [a.sex, a.pickupId, hasContact(a.to) ? k(a.to) : '?'].join('|')
-    const r = m.get(key) || { key, n: 0, tag: a.tag, sex: a.sex || 'Animal', pickupId: a.pickupId, at: p?.closedAt || a.pickedUpAt, from: p ? (hasContact(p.from) ? contactLabel(p.from) : pickupPlace(p) || 'Unknown') : '', to: hasContact(a.to) ? a.to : null }
-    r.n += 1; m.set(key, r); return m
+    const key = [a.sex, a.pickupId, hasContact(a.to) ? k(a.to) : '?'].join('|')
+    const r = m.get(key) || { key, n: 0, tags: [], sex: a.sex || 'Animal', pickupId: a.pickupId, at: p?.closedAt || a.pickedUpAt, from: p ? (hasContact(p.from) ? contactLabel(p.from) : pickupPlace(p) || 'Unknown') : '', to: hasContact(a.to) ? a.to : null }
+    r.n += 1; if (a.tag) r.tags.push({ id: a.id, tag: a.tag, color: a.color }); m.set(key, r); return m
   }, new Map()).values()].sort((x, y) => (!!x.to - !!y.to) || x.at - y.at)
   const { order, geo, here } = useStopOrder([...stops.values()])
   const last = past.at(-1)
@@ -290,7 +290,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
         {truck.length > 0 ? <ul className="onboard">
           {onboard.map((r) => (
             <li key={r.key} className={r.to ? 'known' : 'unknown'} onClick={() => (r.to ? onStop(stops.get(k(r.to)) || { key: k(r.to), who: r.to }) : onNoDrop(pmap[r.pickupId]))}>
-              <b>{r.tag ? `${r.sex} #${r.tag}` : `${r.n} ${r.sex}`}</b>
+              <b>{r.n} {r.sex}</b>{r.tags.length > 0 && <span className="tags">{r.tags.map((t, i) => <span key={t.id}>{i ? ', ' : ''}#{t.tag}{t.color ? <small> ({String(t.color).toLowerCase()})</small> : null}</span>)}</span>}
               <span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''} → {r.to ? [contactLabel(r.to), r.to.city].filter(Boolean).join(', ') : 'where to?'}</span>
             </li>
           ))}

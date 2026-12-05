@@ -468,3 +468,6 @@ button.unload:disabled { opacity: .4; }
 .rrow.addrow .rt { border: 2px dashed #b7d9c6; background: none; color: var(--green); }
 .rrow.addrow .rt b { color: var(--green); }
 .rrow.addrow .rail::after { display: none; }
+.onboard .tags { font-size: 13px; font-weight: 600; color: #374151; }
+.onboard .tags small { font-size: 11px; font-weight: 500; color: #6b7280; }
+.onboard .leg { flex-basis: 100%; padding-left: 14px; }
