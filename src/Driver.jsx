@@ -78,12 +78,8 @@ function TruckHome({ animals, pickups }) {
       ) : null}
 
       <RouteView trip={openTrip} animals={animals} truck={truck} pickups={pickups} pmap={pmap} groups={groups} planned={planned}
-        onPast={setPastView} onStop={setStopView}
+        onPast={setPastView} onStop={setStopView} onAdd={() => setPlanOpen(true)}
         onFixFrom={(p) => setDetails({ p, step: 'from' })} onNoDrop={(p) => setDetails({ p, step: 'to' })} />
-      <div className="row center">
-        <button className="link-btn" onClick={() => setPlanOpen(true)}>＋ Add stop</button>
-        {truck.length > 0 && <button className="link-btn" onClick={() => setNoteOpen(true)}>＋ Note</button>}
-      </div>
 
       <div className="dock">
         <button className="bigplus" onClick={() => setStartOpen(true)}><b>Load / Unload</b></button>
@@ -240,7 +236,7 @@ const tagParts = (list) => {
 }
 const changeLine = (list, sign) => tagParts(list).map((t) => sign + ' ' + t).join(', ')
 
-function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPast, onStop, onFixFrom, onNoDrop }) {
+function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPast, onStop, onAdd, onFixFrom, onNoDrop }) {
   const deliveries = useLiveQuery(() => all('delivery'), [], [])
   // Been: trip start, each pickup (+) and delivery (−), oldest first.
   const tripAnimals = trip ? animals.filter((a) => a.tripId === trip.id) : truck
@@ -305,7 +301,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           <div className="rail"><i />{prog != null && s === last && <em />}</div>
           <div className="rt">
             <div className="rtop"><span><b>{s.name || <span className="miss">Who? Tap to add</span>}</b>{s.place || s.sub ? <span className="pl"> · {s.place || s.sub}</span> : null}</span>{(s.plus || s.minus) && <span className="chev">›</span>}</div>
-            <div className="tm">{timeOnly(s.at)}</div>
+            {s.key !== 'start' && <div className="tm">{timeOnly(s.at)}</div>}
             {(s.plus || s.minus) && <div className="chg">{s.plus && <span className="on">{changeLine(s.plus, '+')}</span>}{s.minus && <span className="off">{changeLine(s.minus, '−')}</span>}</div>}
           </div>
         </div>
@@ -323,6 +319,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           </div>
         </div>
       ))}
+      <div className="rrow addrow" onClick={onAdd}><div className="rail"><i>＋</i></div><div className="rt"><b>Add stop</b></div></div>
       <div className="rrow ahead home"><div className="rail"><i /></div><div className="rt"><b>{HOME}</b><span className="pl"> · home</span></div></div>
     </div>
   )

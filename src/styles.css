@@ -460,3 +460,10 @@ button.unload:disabled { opacity: .4; }
   repeating-linear-gradient(#dc2626 0 5px, transparent 5px 9px) top / 100% var(--prog) no-repeat,
   repeating-linear-gradient(#d1d5db 0 5px, transparent 5px 9px); }
 .rrow.past.going .rail em { position: absolute; left: 50%; top: calc(21px + (100% - 21px) * var(--prog-n, 0.5)); width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #dc2626; box-shadow: 0 0 0 4px #dc262633; }
+/* big + add stop on the route line */
+.rrow.addrow { cursor: pointer; align-items: center; }
+.rrow.addrow .rail i { width: 30px; height: 30px; margin: 0; background: var(--green) !important; border: 0 !important; color: #fff; font-style: normal; font-size: 22px; font-weight: 800; display: flex; align-items: center; justify-content: center; line-height: 1; }
+.rrow.addrow .rail { width: 22px; }
+.rrow.addrow .rail::after { border-left: 2px dashed #d1d5db; background: none; width: 0; }
+.rrow.addrow .rt { border: 2px dashed #b7d9c6; background: none; color: var(--green); }
+.rrow.addrow .rt b { color: var(--green); }
