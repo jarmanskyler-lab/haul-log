@@ -166,8 +166,20 @@ function crowMiles(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2
   return 7918 * Math.asin(Math.sqrt(h))
 }
-export async function openPickup() {
+// A pickup set up ahead of time: who and where, before the truck gets there.
+export const planPickup = (from) => put({ id: uid(), kind: 'pickup', planned: true, tripId: null, openedAt: null, closedAt: null, createdAt: Date.now(), by: whoAmI, from: { ...from }, notes: '', docs: { bos: false, health: false, brand: false } })
+export const isPlanned = (p) => !!p.planned
+
+// Start loading. `start` = { from, plannedId } chosen on the "Loading at?" screen.
+export async function openPickup(start = {}) {
   const pos = await getPosition()
+  if (start.plannedId) {
+    const pl = await db.loads.get(start.plannedId)
+    if (pl) {
+      const trip = await currentTrip()
+      return put({ ...pl, planned: false, tripId: trip.id, openedAt: Date.now(), closedAt: null, ...pos, from: hasContact(start.from) ? { ...start.from } : pl.from })
+    }
+  }
   // Loading again at the same spot (within half a mile, last 12 hours): add to that
   // load if its animals are still on, else start a new load with the same From.
   if (pos?.lat != null) {
@@ -176,16 +188,16 @@ export async function openPickup() {
       .sort((a, b) => (b.closedAt || b.openedAt) - (a.closedAt || a.openedAt))[0]
     if (near) {
       const animals = await all('animal')
-      if (animals.some((a) => a.pickupId === near.id && a.pickedUpAt && !a.deliveredAt)) {
-        await put({ ...near, closedAt: null })
+      if (animals.some((a) => a.pickupId === near.id && a.pickedUpAt && !a.deliveredAt) && (!hasContact(start.from) || contactKey(start.from) === contactKey(near.from))) {
+        await put({ ...near, closedAt: null, from: hasContact(near.from) ? near.from : start.from || near.from })
         return near
       }
       const trip = await currentTrip()
-      return put({ id: uid(), kind: 'pickup', tripId: trip.id, openedAt: Date.now(), closedAt: null, createdAt: Date.now(), ...pos, by: whoAmI, from: { ...(near.from || emptyContact()) }, gpsPlace: near.gpsPlace, notes: '', docs: { bos: false, health: false, brand: false } })
+      return put({ id: uid(), kind: 'pickup', tripId: trip.id, openedAt: Date.now(), closedAt: null, createdAt: Date.now(), ...pos, by: whoAmI, from: { ...(hasContact(start.from) ? start.from : near.from || emptyContact()) }, gpsPlace: near.gpsPlace, notes: '', docs: { bos: false, health: false, brand: false } })
     }
   }
   const trip = await currentTrip()
-  return put({ id: uid(), kind: 'pickup', tripId: trip.id, openedAt: Date.now(), closedAt: null, createdAt: Date.now(), ...pos, by: whoAmI, from: emptyContact(), notes: '', docs: { bos: false, health: false, brand: false } })
+  return put({ id: uid(), kind: 'pickup', tripId: trip.id, openedAt: Date.now(), closedAt: null, createdAt: Date.now(), ...pos, by: whoAmI, from: hasContact(start.from) ? { ...start.from } : emptyContact(), notes: '', docs: { bos: false, health: false, brand: false } })
 }
 
 export const newAnimal = (pickup, last) => ({

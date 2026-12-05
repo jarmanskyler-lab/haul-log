@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareFiles, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, planPickup, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -13,7 +13,7 @@ import { fetchBlob } from './sync'
 export default function Truck() {
   const pickups = useLiveQuery(() => all('pickup'), [], [])
   const animals = useLiveQuery(() => all('animal'), [], [])
-  const open = pickups.filter((p) => !p.closedAt).sort((a, b) => b.openedAt - a.openedAt)[0]
+  const open = pickups.filter((p) => !p.planned && !p.closedAt).sort((a, b) => b.openedAt - a.openedAt)[0]
   if (open) return <Loading pickup={open} animals={animals.filter((a) => a.pickupId === open.id)} />
   return <TruckHome animals={animals} pickups={pickups} />
 }
@@ -48,8 +48,15 @@ function TruckHome({ animals, pickups }) {
     // Saved on the phone (not just in memory) so animal 1 survives the iPhone reloading the page after the camera.
     const packed = (await Promise.all(fs.map(pack))).filter(Boolean)
     await db.meta.put({ key: 'firstShot', value: packed })
-    await openPickup()
+    const st = await db.meta.get('pendingStart')
+    await db.meta.delete('pendingStart')
+    await openPickup(st?.value || {})
   })
+  const [startOpen, setStartOpen] = useState(false)
+  const planned = pickups.filter((p) => p.planned).sort((a, b) => a.createdAt - b.createdAt)
+  // Opens the camera inside the tap (phones require it) and remembers who it's for.
+  const startLoading = (st) => { db.meta.put({ key: 'pendingStart', value: st }); setStartOpen(false); openCam('image/*') }
+  const [planOpen, setPlanOpen] = useState(false)
 
   return (
     <div className="truck">
@@ -59,6 +66,10 @@ function TruckHome({ animals, pickups }) {
           Milking due: {wet.length} on the truck. Tap when done.
         </button>
       ) : null}
+
+      {planned.length > 0 && <h3>Next pickups</h3>}
+      {planned.map((p) => <PlannedCard key={p.id} p={p} onLoad={() => startLoading({ plannedId: p.id, from: p.from })} />)}
+      <button className="link-btn" onClick={() => setPlanOpen(true)}>＋ Plan a pickup</button>
 
       <h3>On the truck{truck.length ? ` · ${truck.length} head` : ''}</h3>
       {!truck.length && <p className="empty">Truck is empty.</p>}
@@ -72,9 +83,11 @@ function TruckHome({ animals, pickups }) {
       {!truck.length && openTrip && <EndTripLink trip={openTrip} />}
 
       <div className="dock">
-        <button className="bigplus" onClick={() => openCam('image/*')}><span>＋</span><b>Load animals</b></button>
+        <button className="bigplus" onClick={() => setStartOpen(true)}><span>＋</span><b>Load animals</b></button>
       </div>
 
+      {startOpen && <LoadStart planned={planned} onStart={startLoading} onClose={() => setStartOpen(false)} />}
+      {planOpen && <PlanSheet onClose={() => setPlanOpen(false)} />}
       {details && <DetailsSheet pickup={pmap[details.p.id] || details.p} step0={details.step} animals={truck.filter((a) => a.pickupId === details.p.id)} onClose={() => setDetails(null)} />}
       {dropView && <DropScreen g={groups.find((g) => g.key === dropView.key) || dropView} pmap={pmap} onDeliver={() => { setDeliver(dropView); setDropView(null) }} onClose={() => setDropView(null)} />}
       {deliver && <DeliverSheet group={deliver} pickups={pmap} onClose={() => setDeliver(null)} />}
@@ -114,6 +127,61 @@ function LoadRow({ a, onTap, sub }) {
         {sub != null ? <div className="drop from">{sub}</div> : <div className={hasContact(a.to) ? 'drop' : 'drop unset'}>{hasContact(a.to) ? `→ ${[contactLabel(a.to), cityState(a.to)].filter(Boolean).join(', ')}` : 'Where to: not set'}</div>}
       </div>
     </li>
+  )
+}
+
+// "Loading at?": who and where, before the camera opens.
+function LoadStart({ planned, onStart, onClose }) {
+  const recent = useRecentContacts()
+  const [from, setFrom] = useState(emptyContact())
+  return (
+    <Sheet full title="Loading at?" onClose={onClose}>
+      {planned.length > 0 && <>
+        <div className="label">Planned</div>
+        <ul className="loadlist">
+          {planned.map((p) => (
+            <li key={p.id} onClick={() => onStart({ plannedId: p.id, from: p.from })}>
+              <div><b>{contactLabel(p.from)}</b><div className="muted small">{[p.from?.address, cityState(p.from)].filter(Boolean).join(', ')}</div></div>
+            </li>
+          ))}
+        </ul>
+        <div className="label">Or somewhere else</div>
+      </>}
+      <ContactInput label="Ranch / who" value={from} onChange={setFrom} recent={recent} />
+      <div className="dock-static">
+        <button className="primary big wide" onClick={() => onStart({ from })}>📷 Start loading</button>
+        <button className="link-btn" onClick={() => onStart({})}>Skip, fill in later</button>
+      </div>
+    </Sheet>
+  )
+}
+
+// Set up a pickup ahead of time.
+function PlanSheet({ onClose }) {
+  const recent = useRecentContacts()
+  const [from, setFrom] = useState(emptyContact())
+  return (
+    <Sheet full title="Plan a pickup" onClose={onClose}>
+      <ContactInput label="Ranch / who" value={from} onChange={setFrom} recent={recent} />
+      <div className="dock-static">
+        <button className="primary big wide" disabled={!hasContact(from)} onClick={async () => { await planPickup(from); onClose() }}>Save</button>
+      </div>
+    </Sheet>
+  )
+}
+
+function PlannedCard({ p, onLoad }) {
+  return (
+    <section className="box planned">
+      <div className="row"><b className="bigplace">{contactLabel(p.from)}</b>{cityState(p.from) && <span className="place">{cityState(p.from)}</span>}</div>
+      {p.from?.address && <div className="muted">{p.from.address}</div>}
+      <div className="row tight">
+        {mapsLink(p.from) && <a className="button" href={mapsLink(p.from)} target="_blank" rel="noreferrer">Directions</a>}
+        {p.from?.phone && <a className="button" href={`tel:${p.from.phone}`}>Call</a>}
+        <button className="primary" onClick={onLoad}>📷 Load here</button>
+      </div>
+      <ConfirmDelete label="Remove" what={`the planned pickup at ${contactLabel(p.from)}`} onDelete={() => removeRecord(p.id)} />
+    </section>
   )
 }
 
