@@ -6,7 +6,7 @@ import {
   priceOf, loadPrice, owed, money, estimateMiles, mapsLink, routeLink, tripLink, when, where,
   textFor, smsLink, ANIMAL_TYPES, PRIORITIES, DIRECTIONS, YARDS, DOCS, STATES, STATUS, EVENT_LABEL, KEEP_DAYS
 } from './db'
-import { syncNow, backupConfigured, currentUser, sendCode, verifyCode, signOut, restoreAll } from './sync'
+import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync, fetchBlob, supabase } from './sync'
 
 const useLoad = (id) => useLiveQuery(async () => (id ? normalize(await db.loads.get(id)) : null), [id])
 
@@ -17,11 +17,15 @@ export default function App() {
   const online = useOnline()
   const [syncMsg, setSyncMsg] = useState('')
 
+  const [user, setUser] = useState(undefined)
   useEffect(() => { cleanupOldLoads() }, [])
   useEffect(() => {
-    if (!online || !backupConfigured()) return
-    syncNow().then((r) => setSyncMsg(r)).catch((e) => setSyncMsg('Backup failed: ' + e.message))
-  }, [online, loads.length])
+    if (!backupConfigured()) return setUser(null)
+    currentUser().then(setUser)
+    const { data } = supabase.auth.onAuthStateChange((_e, session) => setUser(session?.user ?? null))
+    return () => data.subscription.unsubscribe()
+  }, [])
+  useEffect(() => (user ? startAutoSync((r) => r && setSyncMsg(r)) : undefined), [user])
 
   const due = useReminders(loads)
   const open = (id) => setView({ name: 'load', id })
@@ -33,7 +37,7 @@ export default function App() {
   else body = (
     <>
       <nav className="tabs">
-        {[['active', 'Active'], ['done', 'Done'], ['money', 'Earnings'], ['backup', 'Backup']].map(([k, l]) => (
+        {[['active', 'Active'], ['done', 'Done'], ['money', 'Earnings'], ['backup', 'Account']].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
@@ -42,10 +46,13 @@ export default function App() {
           Reminder: {herdSummary(l.animals)}, every {l.reminderHours} hrs. Tap to check off.
         </div>
       ))}
-      {tab === 'money' ? <Earnings loads={loads} /> : tab === 'backup' ? <Backup /> : <LoadList loads={loads} tab={tab} onOpen={open} />}
+      {tab === 'money' ? <Earnings loads={loads} /> : tab === 'backup' ? <Account user={user} /> : <LoadList loads={loads} tab={tab} onOpen={open} />}
       {['active', 'done'].includes(tab) && <button className="fab" onClick={() => setView({ name: 'new' })}>+ New haul</button>}
     </>
   )
+
+  if (backupConfigured() && user === undefined) return null
+  if (backupConfigured() && !user) return <div className="app"><Header online={online} /><main><SignIn /></main></div>
 
   return (
     <div className="app">
@@ -116,7 +123,7 @@ function LoadList({ loads, tab, onOpen }) {
 function LoadCard({ l, onOpen }) {
   const missing = DOCS.filter((d) => !l.docs?.[d.key]).length
   const thumb = useLiveQuery(() => db.media.where('loadId').equals(l.id).filter((m) => m.kind === 'photo').first(), [l.id])
-  const url = useBlobUrl(thumb?.blob)
+  const url = useMediaUrl(thumb)
   const onRoad = ['transit', 'staged'].includes(l.status) && l.startedAt
   return (
     <li className="card" onClick={() => onOpen(l.id)}>
@@ -135,6 +142,11 @@ function LoadCard({ l, onOpen }) {
       </div>
     </li>
   )
+}
+
+function useMediaUrl(m) {
+  useEffect(() => { if (m && !m.blob && m.path) fetchBlob(m) }, [m?.id, m?.blob, m?.path])
+  return useBlobUrl(m?.blob)
 }
 
 function useBlobUrl(blob) {
@@ -450,8 +462,8 @@ function MediaGrid({ items }) {
   return <div className="grid">{items.map((m) => <MediaThumb key={m.id} m={m} />)}</div>
 }
 function MediaThumb({ m }) {
-  const url = useBlobUrl(m.blob)
-  if (!url) return null
+  const url = useMediaUrl(m)
+  if (!url) return <div className="loadingimg">{m.path ? 'Loading…' : ''}</div>
   const inner = m.kind === 'video' ? <video src={url} controls playsInline /> : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="" /></a>
   if (!m.animalNo) return inner
   return <figure className="animal">{inner}<figcaption>#{m.animalNo}{m.tag ? ` · ${m.tag}` : ''}</figcaption></figure>
@@ -688,37 +700,51 @@ function Earnings({ loads }) {
   )
 }
 
-function Backup() {
-  const [user, setUser] = useState(undefined)
+function Header({ online }) {
+  return (
+    <header>
+      <div className="brand"><img src={import.meta.env.BASE_URL + 'mark-cream.svg'} alt="JH" /><h1><small>Steve Jarman</small>Livestock Transportation</h1></div>
+      <span className={'net ' + (online ? 'up' : 'down')}>{online ? 'Online' : 'No signal, saving on phone'}</span>
+    </header>
+  )
+}
+
+function SignIn() {
   const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [sent, setSent] = useState(false)
+  const [pw, setPw] = useState('')
+  const [msg, setMsg] = useState('')
+  const go = async (e) => {
+    e.preventDefault(); setMsg('Signing in…')
+    try { await signIn(email, pw); setMsg('') } catch (err) { setMsg(navigator.onLine ? err.message : 'Needs signal the first time. Try again when you have signal.') }
+  }
+  return (
+    <form className="box signin" onSubmit={go}>
+      <img src={import.meta.env.BASE_URL + 'icon-192.png'} alt="" />
+      <h2>Sign in</h2>
+      <p className="muted">Use the email and password Skyler set up for you. You only do this once on each phone.</p>
+      <Field label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} />
+      <Field label="Password" type="password" autoComplete="current-password" value={pw} onChange={setPw} />
+      <button className="primary" type="submit">Sign in</button>
+      {msg && <p className="note">{msg}</p>}
+    </form>
+  )
+}
+
+function Account({ user }) {
   const [msg, setMsg] = useState('')
   const pending = useLiveQuery(async () => (await db.loads.where('synced').equals(0).count()) + (await db.events.where('synced').equals(0).count()) + (await db.media.where('synced').equals(0).count()), [], 0)
   const last = useLiveQuery(() => db.meta.get('lastSync'), [])
-  useEffect(() => { currentUser().then(setUser) }, [])
-  const run = (fn) => async () => { setMsg('Working…'); try { setMsg((await fn()) || 'Done.') } catch (e) { setMsg(e.message) } }
-
-  if (!backupConfigured()) return <div className="box"><h3>Online backup</h3><p>Backup isn't switched on yet. Everything is saved on this phone for now.</p></div>
-  if (user === undefined) return null
+  const run = async () => { setMsg('Syncing…'); try { setMsg((await syncNow()) || 'Up to date.') } catch (e) { setMsg(e.message) } }
+  if (!backupConfigured()) return <div className="box"><h3>Sharing between phones</h3><p>Not switched on yet. Everything is saved on this phone for now.</p></div>
   return (
     <div className="box">
-      <h3>Online backup</h3>
-      <p>{pending ? `${pending} item${pending > 1 ? 's' : ''} waiting to back up.` : 'Everything is backed up.'} {last ? `Last backup ${when(last.value)}.` : ''}</p>
-      {user ? <>
-        <p className="muted">Signed in as {user.email}</p>
-        <div className="actions">
-          <button className="primary" onClick={run(syncNow)}>Back up now</button>
-          <button onClick={run(async () => `Restored ${await restoreAll()} loads.`)}>Restore to this phone</button>
-          <button onClick={run(async () => { await signOut(); setUser(null) })}>Sign out</button>
-        </div>
-      </> : <>
-        <Field label="Email" type="email" value={email} onChange={setEmail} />
-        {!sent ? <button className="primary" onClick={run(async () => { await sendCode(email); setSent(true); return 'Check your email for a code.' })}>Send me a code</button> : <>
-          <Field label="Code from email" inputMode="numeric" value={code} onChange={setCode} />
-          <button className="primary" onClick={run(async () => { await verifyCode(email, code); setUser(await currentUser()); return 'Signed in.' })}>Sign in</button>
-        </>}
-      </>}
+      <h3>Shared records</h3>
+      <p className="muted">Signed in as {user?.email}</p>
+      <p>{pending ? `${pending} change${pending > 1 ? 's' : ''} waiting for signal.` : 'Everything is shared.'} {last ? `Last synced ${when(last.value)}.` : ''}</p>
+      <div className="actions">
+        <button className="primary" onClick={run}>Sync now</button>
+        <button onClick={() => confirm('Sign out on this phone?') && signOut()}>Sign out</button>
+      </div>
       {msg && <p className="note">{msg}</p>}
     </div>
   )

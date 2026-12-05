@@ -7,7 +7,7 @@ earnings totals. Works with no signal; backs up to Supabase when signed in.
 - The live site is the `docs/` folder, served by GitHub Pages (Settings → Pages → main, /docs).
 - To rebuild after a change: `npm install`, then `npm run build`.
 - Online backup: create a Supabase project, run `supabase/setup.sql` in its SQL editor,
-  put the Project URL and anon key in `.env` (see `.env.example`), and rebuild.
+  put the Project URL and publishable key in `.env` (see `.env.example`), and rebuild.
 
 ## Put it on the phone's home screen
 Open the web address in Chrome (Android) → menu ⋮ → **Add to Home screen**.

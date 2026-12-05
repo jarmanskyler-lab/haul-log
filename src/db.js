@@ -124,9 +124,11 @@ export async function saveLoad(load) {
 export async function addEvent(load, type, fields, files, pos) {
   pos = pos || (await getPosition())
   const ev = { id: uid(), loadId: load.id, type, at: Date.now(), ...pos, ...fields, synced: 0 }
+  const ready = []
+  for (const f of files || []) ready.push({ ...pos, ...f, blob: await shrink(f.blob), id: uid(), loadId: load.id, eventId: ev.id, synced: 0 })
   await db.transaction('rw', db.events, db.media, async () => {
     await db.events.put(ev)
-    for (const f of files || []) await db.media.put({ ...pos, ...f, id: uid(), loadId: load.id, eventId: ev.id, synced: 0 })
+    for (const f of ready) await db.media.put(f)
   })
   return ev
 }
@@ -136,7 +138,7 @@ export async function addMedia(load, file, extra) {
   await db.media.put({
     id: uid(), loadId: load.id, eventId: null, at: Date.now(), ...pos,
     kind: file.type.startsWith('video') ? 'video' : 'photo',
-    blob: file, notes: '', ...extra, synced: 0
+    blob: await shrink(file), notes: '', ...extra, synced: 0
   })
 }
 
@@ -225,3 +227,18 @@ export function textFor(kind, l, s) {
 }
 
 export const smsLink = (phone, body) => `sms:${(phone || '').replace(/[^\d+]/g, '')}?body=${encodeURIComponent(body)}`
+
+// Photos are shrunk to about 1600 px before saving, so they upload fast on weak signal.
+export async function shrink(blob, max = 1600) {
+  if (!blob || !blob.type?.startsWith('image/') || blob.type === 'image/gif') return blob
+  try {
+    const img = await createImageBitmap(blob)
+    const k = Math.min(1, max / Math.max(img.width, img.height))
+    if (k === 1 && blob.size < 600e3) return blob
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    const out = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82))
+    return out && out.size < blob.size ? out : blob
+  } catch { return blob }
+}
