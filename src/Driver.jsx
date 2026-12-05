@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareWithPhotos, mapsLink,
-  getPosition, when, removeRecord, deletePickup, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -36,7 +36,9 @@ function TruckHome({ animals, pickups }) {
   const since = Math.max(lastMilk?.value || 0, Math.min(...wet.map((a) => a.pickedUpAt)))
   const milkDue = wet.length && Date.now() - since > 12 * 36e5
   const [cam, openCam] = useCamera(async (fs) => {
-    window.__firstShot = fs // the loading screen turns this into animal 1
+    // Saved on the phone (not just in memory) so animal 1 survives the iPhone reloading the page after the camera.
+    const blobs = (await Promise.all(fs.map(solid))).filter(Boolean)
+    await db.meta.put({ key: 'firstShot', value: blobs })
     await openPickup()
   })
 
@@ -108,11 +110,15 @@ function Loading({ pickup, animals }) {
   const lastSaved = useRef(null) // the card just saved, so the next one copies it before the list refreshes
   const startDraft = (fs) => setDraft({ animal: newAnimal(pickup, lastSaved.current || last), blobs: fs })
   const camFor = useRef('new') // 'new' starts a new animal, 'add' adds to the open card
-  const [cam, openCam] = useCamera((fs) => (camFor.current === 'add' ? setDraft((d) => (d ? { ...d, blobs: [...d.blobs, ...fs] } : d)) : startDraft(fs)))
+  const [cam, openCam] = useCamera(async (raw) => {
+    const fs = (await Promise.all(raw.map(solid))).filter(Boolean)
+    if (!fs.length) return
+    camFor.current === 'add' ? setDraft((d) => (d ? { ...d, blobs: [...d.blobs, ...fs] } : d)) : startDraft(fs)
+  })
   const shoot = (role, kind = 'image/*') => { camFor.current = role; openCam(kind) }
 
   useEffect(() => {
-    if (window.__firstShot) { const fs = window.__firstShot; window.__firstShot = null; startDraft(fs) }
+    db.meta.get('firstShot').then((r) => { if (r?.value?.length) { db.meta.delete('firstShot'); startDraft(r.value) } })
   }, [pickup.id])
 
   const saveDraft = async () => {
@@ -143,7 +149,10 @@ function Loading({ pickup, animals }) {
       <ol className="loaded">
         {sorted.map((a, i) => <LoadedRow key={a.id} a={a} n={i + 1} onTap={() => setEdit(a)} />)}
       </ol>
-      {!sorted.length && !draft && <p className="empty">Tap ＋ to photograph the first animal.</p>}
+      {!sorted.length && !draft && <>
+        <p className="empty">Tap ＋ to photograph the first animal.</p>
+        <button className="link-btn" onClick={() => deletePickup(pickup)}>Cancel this pickup</button>
+      </>}
       {!draft && (
         <div className="dock two">
           <button className="bigplus" onClick={() => shoot('new')}><span>＋</span><b>Add animal</b></button>

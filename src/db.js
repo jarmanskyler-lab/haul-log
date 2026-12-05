@@ -59,7 +59,7 @@ export async function addEvent(refId, type, fields, files, pos) {
   pos = pos || (await getPosition())
   const ev = { id: uid(), loadId: refId, type, at: Date.now(), by: whoAmI, ...pos, ...fields, synced: 0 }
   const ready = []
-  for (const f of files || []) ready.push({ ...pos, ...f, blob: await shrink(f.blob), id: uid(), loadId: f.loadId || refId, eventId: ev.id, synced: 0 })
+  for (const f of files || []) ready.push({ ...pos, ...f, blob: await solid(await shrink(f.blob)), id: uid(), loadId: f.loadId || refId, eventId: ev.id, synced: 0 })
   await db.transaction('rw', db.events, db.media, async () => {
     await db.events.put(ev)
     for (const f of ready) await db.media.put(f)
@@ -72,8 +72,9 @@ export async function addPhoto(refId, file, extra, pos) {
   const m = {
     id: uid(), loadId: refId, eventId: null, at: Date.now(), ...pos,
     kind: file.type?.startsWith('video') ? 'video' : 'photo',
-    blob: await shrink(file), notes: '', by: whoAmI, ...extra, synced: 0
+    blob: await solid(await shrink(file)), notes: '', by: whoAmI, ...extra, synced: 0
   }
+  if (!m.blob) { await db.meta.put({ key: 'photoError', value: 'A photo came back empty from the camera and was not saved. Please take it again.', at: Date.now() }); return null }
   await db.media.put(m)
   return m
 }
@@ -266,6 +267,12 @@ export function haulTime(a, b) {
 }
 
 // Photos are shrunk to about 1600 px before saving, so they upload fast on weak signal.
+// Copy a picked file into plain memory before saving. iPhones can lose the
+// contents of a camera File saved as-is, which later uploads as an empty file.
+export async function solid(b) {
+  if (!b) return b
+  try { const buf = await b.arrayBuffer(); return buf.byteLength ? new Blob([buf], { type: b.type || 'image/jpeg' }) : null } catch { return null }
+}
 export async function shrink(blob, max = 1600) {
   if (!blob || !blob.type?.startsWith('image/') || blob.type === 'image/gif') return blob
   try {

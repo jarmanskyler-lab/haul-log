@@ -74,15 +74,22 @@ async function push() {
   for (const m of media) {
     const { blob, synced, ...meta } = m
     let path = m.path
-    if (blob && !path) {
-      path = `${m.loadId}/${m.id}`
-      const up = await supabase.storage.from('media').upload(path, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' })
-      if (up.error) throw up.error
+    try {
+      if (!path && (!blob || !blob.size)) throw new Error('empty photo, skipped')
+      if (blob && !path) {
+        path = `${m.loadId}/${m.id}`
+        const up = await supabase.storage.from('media').upload(path, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' })
+        if (up.error) throw up.error
+      }
+      const { error } = await supabase.from('media').upsert({ id: m.id, load_id: m.loadId, path, data: { ...meta, path }, updated_at: nowIso(), deleted: false })
+      if (error) throw error
+      await db.media.update(m.id, { synced: 1, path })
+      n++
+    } catch (e) {
+      // One bad photo shouldn't stop everything else from syncing.
+      if (/empty|No content/i.test(e.message || '')) { await db.media.delete(m.id); await db.meta.put({ key: 'photoError', value: 'One photo was empty and was removed. Please retake it if it matters.', at: Date.now() }); continue }
+      throw e
     }
-    const { error } = await supabase.from('media').upsert({ id: m.id, load_id: m.loadId, path, data: { ...meta, path }, updated_at: nowIso(), deleted: false })
-    if (error) throw error
-    await db.media.update(m.id, { synced: 1, path })
-    n++
   }
   return n
 }
