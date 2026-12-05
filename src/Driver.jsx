@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareFiles, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -317,7 +317,7 @@ export function EditAnimalSheet({ a, onClose, extra }) {
         <button onClick={onClose}>Cancel</button>
       </div>
       <ConfirmDelete what={animalLine(a)} onDelete={async () => { await removeRecord(a.id); onClose() }} />
-      {route && <Sheet title={`Where is ${animalLine(a)} going?`} onClose={() => setRoute(false)}><RouteEditor animals={[a]} from={pickup?.from} onDone={() => { setRoute(false); onClose() }} /></Sheet>}
+      {route && <Sheet title={`Where is ${animalLine(a)} going?`} onClose={() => setRoute(false)}><RouteEditor animals={[a]} from={pickup?.from} pickup={pickup} onDone={() => { setRoute(false); onClose() }} /></Sheet>}
     </Sheet>
   )
 }
@@ -344,7 +344,7 @@ function DetailsSheet({ pickup, animals, onClose }) {
       <ContactInput label="Picked up from" value={from} onChange={setFrom} recent={recent}
         billTo={{ checked: payer === 'pickup', onToggle: () => setPayer(payer === 'pickup' ? 'delivery' : 'pickup') }} />
       <div className="label big">Where are they going?</div>
-      <RouteEditor animals={animals} from={from} recent={recent} applyRef={apply} payer={payer} setPayer={setPayer} />
+      <RouteEditor animals={animals} from={from} pickup={pickup} recent={recent} applyRef={apply} payer={payer} setPayer={setPayer} />
       <div className="row tight">
         <PhotoButton label="＋ Paperwork photo" onFiles={(fs) => fs.forEach((f) => addPhoto(pickup.id, f, { kind: 'doc' }))} />
         <button onClick={async () => { await put({ ...pickup, from }); await reopenPickup(pickup); onClose() }}>＋ Add more animals</button>
@@ -361,7 +361,7 @@ function DetailsSheet({ pickup, animals, onClose }) {
 // "All to one place" sets one drop for every animal. "Different places": tap each
 // animal to pick its drop, then set a price for each drop.
 const keyOf = (c) => contactKey(c) || contactLabel(c)
-export function RouteEditor({ animals, from, recent: recentIn, onDone, applyRef, payer: payerIn, setPayer: setPayerIn }) {
+export function RouteEditor({ animals, from, pickup, recent: recentIn, onDone, applyRef, payer: payerIn, setPayer: setPayerIn }) {
   const recentLive = useRecentContacts()
   const recent = recentIn || recentLive
   const [mode, setMode] = useState(() => (new Set(animals.map((a) => keyOf(a.to))).size > 1 ? 'split' : 'one'))
@@ -444,7 +444,7 @@ export function RouteEditor({ animals, from, recent: recentIn, onDone, applyRef,
       </>}
       {groups.map((g) => (
         <PriceRow key={g.key} label={mode === 'one' ? `Price for ${animals.length} head` : `Price · to ${contactLabel(g.to)} · ${g.animals.length} head`}
-          n={g.animals.length} v={prices[g.key] || {}} onChange={(v) => setPrices((o) => ({ ...o, [g.key]: v }))} />
+          n={g.animals.length} v={prices[g.key] || {}} pickup={pickup} from={from} to={g.to} onChange={(v) => setPrices((o) => ({ ...o, [g.key]: v }))} />
       ))}
       {!applyRef && <button className="primary wide" onClick={apply}>Save</button>}
       {picking && (
@@ -487,8 +487,20 @@ function AssignSheet({ a, cur, used, recent, onSave, onClose }) {
   )
 }
 
-function PriceRow({ label, n, v, onChange }) {
+function PriceRow({ label, n, v, onChange, pickup, from, to }) {
   const set = (k) => (x) => onChange({ ...v, [k]: x })
+  const [looking, setLooking] = useState(false)
+  const toKey = placeKey(to)
+  // Per mile: figure the road miles from the pickup to the drop.
+  const figure = async (force) => {
+    if (!toKey || (v.miles && !force)) return
+    setLooking(true)
+    const mi = await roadMiles(pickup, from, to)
+    setLooking(false)
+    if (mi) onChange({ ...v, pm: 'Per mile', miles: String(mi), auto: true })
+    else if (force) onChange({ ...v, pm: 'Per mile', autoFail: true })
+  }
+  useEffect(() => { if (v.pm === 'Per mile') figure(false) }, [v.pm, toKey])
   return (
     <div className="pricerow">
       <div className="label">{label} <span className="muted">(blank = later)</span></div>
@@ -497,7 +509,14 @@ function PriceRow({ label, n, v, onChange }) {
       {v.pm === 'Per mile' && <>
         <div className="citystate">
           <Field label="$ per mile" type="number" inputMode="decimal" value={v.rate} onChange={set('rate')} />
-          <Field label="Miles" type="number" inputMode="numeric" value={v.miles} onChange={set('miles')} />
+          <Field label="Miles" type="number" inputMode="numeric" value={v.miles} onChange={(x) => onChange({ ...v, miles: x, auto: false })} />
+        </div>
+        <div className="muted small">
+          {looking ? 'Figuring road miles…'
+            : v.auto ? 'Road miles from the pickup, figured from the map. You can change it.'
+            : !toKey ? 'Add the drop town and the miles fill in.'
+            : v.autoFail ? 'Couldn\'t figure miles (no signal?). Type them in.' : ''}
+          {!looking && toKey && <> <button type="button" className="link" onClick={() => figure(true)}>Figure miles</button></>}
         </div>
         {v.rate && v.miles && <div className="total">Total {money(parseFloat(v.rate) * parseFloat(v.miles))} for {n} head</div>}
       </>}
@@ -505,6 +524,8 @@ function PriceRow({ label, n, v, onChange }) {
     </div>
   )
 }
+
+const placeKey = (c) => [c?.address, c?.city, c?.state].filter(Boolean).join('|')
 
 // ---------- pickup texts, one per person ----------
 function PickupTextsSheet({ pickupId, onClose }) {

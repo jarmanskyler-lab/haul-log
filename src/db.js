@@ -346,3 +346,35 @@ export async function shrink(blob, max = 1600) {
     return out && out.size < blob.size ? out : blob
   } catch { return blob }
 }
+
+// Road miles from a pickup to a drop, so per-mile prices fill themselves.
+// Finds the drop town on the map (Photon, OpenStreetMap data) and the driving
+// route (OSRM). Uses the pickup's GPS when there is one. Needs signal; null if it can't tell.
+const placeQuery = (c) => [c?.address, c?.city, c?.state].filter(Boolean).join(', ')
+async function getJson(url) {
+  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 10000)
+  const r = await fetch(url, { signal: ctl.signal })
+  if (!r.ok) throw new Error(r.status)
+  return r.json()
+}
+async function findPlace(c) {
+  const q = placeQuery(c)
+  if (!q || !(c.city || c.address)) return null
+  const j = await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q + ', USA')}&limit=1&lang=en`)
+  const f = j.features?.[0]
+  return f ? { lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] } : null
+}
+export async function roadMiles(pickup, from, to) {
+  if (!navigator.onLine) return null
+  try {
+    const a = pickup?.lat != null ? { lat: pickup.lat, lng: pickup.lng } : await findPlace(from)
+    const b = await findPlace(to)
+    if (!a || !b) return null
+    const path = `${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`
+    let j
+    try { j = await getJson(`https://router.project-osrm.org/route/v1/driving/${path}`) }
+    catch { j = await getJson(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${path}`) }
+    const m = j.routes?.[0]?.distance
+    return m ? Math.round(m / 1609.344) : null
+  } catch { return null }
+}
