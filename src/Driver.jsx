@@ -537,11 +537,11 @@ function AnimalFields({ x, set, more, onVideo, going }) {
     <div className="chipgrid sex"><Chips options={SEXES} value={x.sex} onChange={set('sex')} /></div>
     <div className="label">Color</div>
     <div className="chipgrid color"><Chips options={colors} value={x.color} onChange={set('color')} /></div>
+    <Area label="Notes (tap the mic on your keyboard to talk)" value={x.notes} onChange={set('notes')} />
     {going && <>
       <ContactInput label="Going to" value={x.to} onChange={set('to')} recent={recent} />
       <div className="muted small">{hasContact(x.to) ? `Adds ${contactLabel(x.to)} to the route.` : 'Leave blank if you don\'t know yet.'}</div>
     </>}
-    <Area label="Notes (tap the mic on your keyboard to talk)" value={x.notes} onChange={set('notes')} />
     {open ? <>
       {onVideo && <button type="button" onClick={onVideo}>＋ Add a video</button>}
       <label className="check"><input type="checkbox" checked={!!x.milk} onChange={() => set('milk')(!x.milk)} /> Needs milking (reminds every 12 hours)</label>
