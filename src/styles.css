@@ -289,3 +289,8 @@ header h1 small { color: var(--green); }
 .citystate { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; }
 .route-line { font-weight: 600; font-size: 15px; }
 .place { color: var(--green); font-weight: 600; font-size: 15px; }
+button { color: var(--ink); -webkit-tap-highlight-color: transparent; }
+button.primary, button.go, .bigplus, .danger-fill { color: #fff; }
+button.outline { color: var(--green); }
+.plain { padding-left: 18px; margin: 8px 0; }
+.plain li { margin: 4px 0; }

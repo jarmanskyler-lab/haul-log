@@ -233,7 +233,7 @@ export function ConfirmDelete({ what, onDelete, label = 'Delete' }) {
   if (!ask) return <button type="button" className="small danger del" onClick={() => setAsk(true)}>{label}</button>
   return (
     <div className="confirm">
-      <b>{label} {what}?</b> This can't be undone.
+      <b>{label}{what ? ` ${what}` : ''}?</b>{label === 'Delete' ? " This can't be undone." : ''}
       <div className="actions">
         <button className="danger-fill" onClick={onDelete}>{label}</button>
         <button onClick={() => setAsk(false)}>Keep</button>

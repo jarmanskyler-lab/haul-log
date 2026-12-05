@@ -21,19 +21,14 @@ const status = (a) => (a.paid ? 'Paid' : a.deliveredAt ? 'Delivered' : a.pickedU
 
 // ---------- every animal ----------
 function Animals({ animals, pickups }) {
-  const [q, setQ] = useState('')
-  const [f, setF] = useState('all')
   const [edit, setEdit] = useState(null)
   const [route, setRoute] = useState(null)
-  const shown = animals
-    .filter((a) => f === 'all' || (f === 'truck' && a.pickedUpAt && !a.deliveredAt) || (f === 'unpaid' && a.deliveredAt && !a.paid) || (f === 'paid' && a.paid))
-    .filter((a) => !q || JSON.stringify([a.tag, a.sex, a.color, a.notes, a.to, pickups[a.pickupId]?.from]).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.createdAt - a.createdAt)
+  // Just what's on the truck. Delivered animals move to Bills (paid or unpaid).
+  const shown = animals.filter((a) => a.pickedUpAt && !a.deliveredAt).sort((a, b) => b.createdAt - a.createdAt)
   return (
     <div>
-      <input className="search" placeholder="Search tag, color, name…" value={q} onChange={(e) => setQ(e.target.value)} />
-      <Seg options={[['all', 'All'], ['truck', 'On truck'], ['unpaid', 'Unpaid'], ['paid', 'Paid']]} value={f} onChange={setF} />
-      {!shown.length && <p className="empty">No animals here yet. They show up here once animals are loaded on the Truck tab.</p>}
+      <h3>On the truck{shown.length ? ` · ${shown.length} head` : ''}</h3>
+      {!shown.length && <p className="empty">Truck is empty. Delivered animals are in Bills.</p>}
       <ul className="alist">
         {shown.map((a) => <AnimalRow key={a.id} a={a} from={pickups[a.pickupId]?.from} onTap={() => setEdit(a)} />)}
       </ul>
@@ -62,7 +57,7 @@ function AnimalRow({ a, from, onTap }) {
     <li onClick={onTap}>
       <Thumb m={m} size={64} />
       <div>
-        <div className="row"><b>{animalLine(a)}</b><span className={'pill ' + status(a).replace(' ', '').toLowerCase()}>{status(a)}</span></div>
+        <b>{animalLine(a)}</b>
         <div className="route-line">{cityState(from) || contactLabel(from)} → {hasContact(a.to) ? cityState(a.to) || contactLabel(a.to) : 'not set'}</div>
         <div className="muted small">{contactLabel(from)} → {hasContact(a.to) ? contactLabel(a.to) : '?'} · {when(a.pickedUpAt)}{chargeOf(a) != null ? ` · ${money(chargeOf(a))}` : ''}</div>
       </div>
@@ -88,6 +83,21 @@ function Bills({ animals, pickups, trips }) {
     return [...m.values()]
   }, [animals, pickups])
   const trailers = trips.filter((t) => t.endedAt && parseFloat(t.trailer?.amount) && !t.trailer?.paid)
+  const [paidOpen, setPaidOpen] = useState(null)
+  // Paid bills, one row per payment (same payer and same time marked paid), newest first.
+  const paid = useMemo(() => {
+    const m = new Map()
+    for (const a of animals.filter((a) => a.paid)) {
+      const p = payerOf(a, pickups)
+      const k = (contactKey(p) || contactLabel(p)) + '|' + (a.paidAt || 0)
+      if (!m.has(k)) m.set(k, { key: k, payer: p, paidAt: a.paidAt, paidBy: a.paidBy, animals: [], total: 0 })
+      const g = m.get(k); g.animals.push(a); g.total += chargeOf(a) || 0
+    }
+    for (const t of trips.filter((t) => t.trailer?.paid && parseFloat(t.trailer.amount))) {
+      m.set(t.id, { key: t.id, payer: t.trailer.payer, paidAt: t.trailer.paidAt, paidBy: t.trailer.paidBy, animals: [], total: parseFloat(t.trailer.amount), trip: t })
+    }
+    return [...m.values()].sort((a, b) => (b.paidAt || 0) - (a.paidAt || 0))
+  }, [animals, pickups, trips])
   const weekAgo = Date.now() - 7 * 864e5
   const paidWeek = animals.filter((a) => a.paid && a.paidAt > weekAgo).reduce((s, a) => s + (chargeOf(a) || 0), 0)
     + trips.filter((t) => t.trailer?.paid && t.trailer.paidAt > weekAgo).reduce((s, t) => s + parseFloat(t.trailer.amount || 0), 0)
@@ -128,6 +138,19 @@ function Bills({ animals, pickups, trips }) {
           <button className="primary wide" onClick={() => setPay({ trip: t, payer: t.trailer.payer, animals: [], total: parseFloat(t.trailer.amount) })}>Bill or mark paid</button>
         </section>
       ))}
+      <h3>Paid</h3>
+      {!paid.length && <p className="muted">Nothing marked paid yet.</p>}
+      <ul className="alist">
+        {paid.map((g) => (
+          <li key={g.key} onClick={() => setPaidOpen(g)}>
+            <div>
+              <div className="row"><b>{contactLabel(g.payer)}</b><strong>{money(g.total)}</strong></div>
+              <div className="muted small">✓ Paid {when(g.paidAt)}{g.animals.length ? ` · ${g.animals.length} head` : ' · whole load'}</div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {paidOpen && <PaidSheet g={paidOpen} onClose={() => setPaidOpen(null)} />}
       <h3>By month</h3>
       <table>
         <thead><tr><th>Month</th><th>Head</th><th>Earned</th><th>Paid</th></tr></thead>
@@ -242,6 +265,25 @@ function PickupEdit({ p, onClose }) {
         <button className="primary" onClick={async () => { await put({ ...p, from }); onClose() }}>Save</button>
         <button onClick={onClose}>Cancel</button>
       </div>
+    </Sheet>
+  )
+}
+
+function PaidSheet({ g, onClose }) {
+  const [keep, setKeep] = useState(g.animals.length > 0 && g.animals.every((a) => a.keep))
+  const unpay = async () => {
+    if (g.trip) await put({ ...g.trip, trailer: { ...g.trip.trailer, paid: false, paidAt: null } })
+    else await putMany(g.animals.map((a) => ({ ...a, paid: false, paidAt: null, paidBy: '' })))
+    onClose()
+  }
+  const saveKeep = async (v) => { setKeep(v); await putMany(g.animals.map((a) => ({ ...a, keep: v }))) }
+  return (
+    <Sheet title={contactLabel(g.payer)} onClose={onClose}>
+      <div className="total">{money(g.total)} · paid {when(g.paidAt)}{g.paidBy ? ` by ${g.paidBy}` : ''}</div>
+      {g.animals.length > 0 && <ul className="plain">{g.animals.map((a) => <li key={a.id}>{animalLine(a)} · delivered {when(a.deliveredAt)}</li>)}</ul>}
+      {g.animals.length > 0 && <label className="check"><input type="checkbox" checked={keep} onChange={() => saveKeep(!keep)} /> Keep past {KEEP_DAYS} days</label>}
+      <button className="wide" onClick={onClose}>Close</button>
+      <ConfirmDelete label="Mark unpaid" what="" onDelete={unpay} />
     </Sheet>
   )
 }
