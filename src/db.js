@@ -160,8 +160,30 @@ export async function reopenPickup(p) {
   await put({ ...p, closedAt: null })
 }
 
+// Miles between two GPS spots, as the crow flies.
+function crowMiles(a, b) {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2
+  return 7918 * Math.asin(Math.sqrt(h))
+}
 export async function openPickup() {
   const pos = await getPosition()
+  // Loading again at the same spot (within half a mile, last 12 hours): add to that
+  // load if its animals are still on, else start a new load with the same From.
+  if (pos?.lat != null) {
+    const near = (await all('pickup'))
+      .filter((p) => p.lat != null && Date.now() - (p.closedAt || p.openedAt) < 12 * 36e5 && crowMiles(p, pos) < 0.5)
+      .sort((a, b) => (b.closedAt || b.openedAt) - (a.closedAt || a.openedAt))[0]
+    if (near) {
+      const animals = await all('animal')
+      if (animals.some((a) => a.pickupId === near.id && a.pickedUpAt && !a.deliveredAt)) {
+        await put({ ...near, closedAt: null })
+        return near
+      }
+      const trip = await currentTrip()
+      return put({ id: uid(), kind: 'pickup', tripId: trip.id, openedAt: Date.now(), closedAt: null, createdAt: Date.now(), ...pos, by: whoAmI, from: { ...(near.from || emptyContact()) }, gpsPlace: near.gpsPlace, notes: '', docs: { bos: false, health: false, brand: false } })
+    }
+  }
   const trip = await currentTrip()
   return put({ id: uid(), kind: 'pickup', tripId: trip.id, openedAt: Date.now(), closedAt: null, createdAt: Date.now(), ...pos, by: whoAmI, from: emptyContact(), notes: '', docs: { bos: false, health: false, brand: false } })
 }
