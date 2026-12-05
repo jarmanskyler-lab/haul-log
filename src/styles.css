@@ -347,3 +347,9 @@ button.outline { color: var(--green); }
 .total.warn { color: #b45309; }
 .timeline .stopn { font-weight: 800; color: var(--green); }
 .timeline li.home b { font-size: 17px; }
+.typeahead { position: relative; }
+.ta-list { list-style: none; margin: -4px 0 8px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 6px 18px #0002; overflow: hidden; }
+.ta-list li { padding: 12px; display: flex; flex-direction: column; border-bottom: 1px solid #f1f1f1; cursor: pointer; }
+.ta-list li:last-child { border-bottom: 0; }
+.ta-list b { font-size: 17px; }
+.ta-list span { color: #6b7280; font-size: 14px; }

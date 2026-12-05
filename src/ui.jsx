@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, STATES, contactKey, contactLabel, hasContact, hasPhoto, mediaBlob } from './db'
+import { db, STATES, contactKey, contactLabel, hasContact, hasPhoto, mediaBlob, emptyContact, cityState } from './db'
 import { fetchBlob } from './sync'
 
 export function Field({ label, onChange, ...rest }) {
@@ -115,10 +115,28 @@ export function useFirstPhoto(refId) {
 }
 
 // Name / phone / place, with recent people one tap away.
+// Tidy as you type: (509) 555-1234, and capital letters to start words.
+export function fmtPhone(x) {
+  let d = (x || '').replace(/\D/g, '')
+  if (d.length === 11 && d[0] === '1') d = d.slice(1)
+  if (d.length > 10) return x // something unusual (extension, foreign): leave it
+  if (d.length < 4) return d
+  if (d.length < 7) return `(${d.slice(0, 3)}) ${d.slice(3)}`
+  return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`
+}
+export const capWords = (x) => (x || '').replace(/(^|[\s\-\/])([a-z])/g, (m, a, b) => a + b.toUpperCase())
+
 export function ContactInput({ label, value, onChange, recent = [], showPlace = true, billTo }) {
   const v = value || {}
   const set = (k) => (x) => onChange({ ...v, [k]: x })
-  const picks = recent.filter((c) => hasContact(c) && contactKey(c) !== contactKey(v)).slice(0, 6)
+  // Type-ahead: saved ranches and people whose name starts with (or contains) what's typed.
+  const q = (v.name || '').trim().toLowerCase()
+  const [focus, setFocus] = useState(false)
+  const filled = !!(v.phone || v.city)
+  const picks = q.length < 2 || filled ? [] : recent
+    .filter((c) => hasContact(c) && (c.name || '').toLowerCase().includes(q))
+    .sort((x, y) => (x.name || '').toLowerCase().indexOf(q) - (y.name || '').toLowerCase().indexOf(q))
+    .slice(0, 3)
   const [more, setMore] = useState(false)
   const showAddr = showPlace && (more || v.address)
   return (
@@ -129,18 +147,26 @@ export function ContactInput({ label, value, onChange, recent = [], showPlace = 
           {billTo && <label className="billto"><input type="checkbox" checked={billTo.checked} onChange={billTo.onToggle} /> Bill to</label>}
         </div>
       )}
-      {picks.length > 0 && (
-        <div className="chips small recent">
-          {picks.map((c) => <button type="button" key={contactKey(c) + contactLabel(c)} onClick={() => onChange({ ...c })}>{contactLabel(c)}</button>)}
-        </div>
-      )}
-      <Field label="Name" value={v.name} onChange={set('name')} />
-      <Field label="Phone" type="tel" value={v.phone} onChange={set('phone')} />
+      <div className="typeahead">
+        <Field label="Name" value={v.name} autoCapitalize="words" autoComplete="off"
+          onFocus={() => setFocus(true)} onBlur={() => setTimeout(() => setFocus(false), 150)}
+          onChange={(x) => set('name')(capWords(x))} />
+        {focus && picks.length > 0 && (
+          <ul className="ta-list">
+            {picks.map((c) => (
+              <li key={contactKey(c) + cityState(c)} onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange({ ...emptyContact(), ...c }); setFocus(false) }}>
+                <b>{contactLabel(c)}</b><span>{[cityState(c) || 'No town saved', c.phone].filter(Boolean).join(' · ')}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <Field label="Phone" type="tel" inputMode="tel" value={v.phone} onChange={(x) => set('phone')(fmtPhone(x))} />
       {showPlace && <div className="citystate">
-        <Field label="City" value={v.city} onChange={set('city')} />
+        <Field label="City" value={v.city} autoCapitalize="words" onChange={(x) => set('city')(capWords(x))} />
         <Select label="State" value={v.state || ''} options={['', ...STATES]} onChange={set('state')} />
       </div>}
-      {showAddr ? <Field label="Street address or ranch" value={v.address} onChange={set('address')} />
+      {showAddr ? <Field label="Street address or ranch" value={v.address} autoCapitalize="words" onChange={(x) => set('address')(capWords(x))} />
         : showPlace && <button type="button" className="link" onClick={() => setMore(true)}>＋ Street address</button>}
     </div>
   )
@@ -154,8 +180,9 @@ export function useRecentContacts() {
     for (const r of recs) {
       for (const c of [r.to, r.from, r.payerOther, r.trailer?.payer]) {
         if (!hasContact(c)) continue
-        const k = contactKey(c)
-        if (k && !seen.has(k)) seen.set(k, c)
+        // Same name in two towns (two "Jones Cattle") stays as two.
+        const k = contactKey(c) + '|' + cityState(c).toLowerCase()
+        if (contactKey(c) && !seen.has(k)) seen.set(k, c)
       }
     }
     return [...seen.values()]

@@ -178,7 +178,6 @@ function PlannedCard({ p, onLoad }) {
       <div className="row tight">
         {mapsLink(p.from) && <a className="button" href={mapsLink(p.from)} target="_blank" rel="noreferrer">Directions</a>}
         {p.from?.phone && <a className="button" href={`tel:${p.from.phone}`}>Call</a>}
-        <button className="primary" onClick={onLoad}>📷 Load here</button>
       </div>
       <ConfirmDelete label="Remove" what={`the planned pickup at ${contactLabel(p.from)}`} onDelete={() => removeRecord(p.id)} />
     </section>
@@ -347,7 +346,7 @@ function AnimalFields({ x, set, more, onVideo }) {
   const [open, setOpen] = useState(!!x.milk)
   const colors = x.color && !COLORS.includes(x.color) ? [...COLORS, x.color] : COLORS
   return <>
-    <Field label="Tag / ID" value={x.tag} onChange={set('tag')} autoCapitalize="characters" />
+    <Field label="Tag / ID" value={x.tag} onChange={(t) => set('tag')(t.toUpperCase())} autoCapitalize="characters" />
     <div className="label">Sex</div>
     <div className="chipgrid sex"><Chips options={SEXES} value={x.sex} onChange={set('sex')} /></div>
     <div className="label">Color</div>

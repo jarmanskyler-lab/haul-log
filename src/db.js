@@ -33,7 +33,7 @@ export const BUSINESS = 'Steve Jarman Livestock Transportation'
 
 // ---------- people ----------
 export const emptyContact = () => ({ name: '', phone: '', address: '', city: '', state: '' })
-export const cityState = (c) => [c?.city, c?.state].filter(Boolean).join(', ')
+export const cityState = (c) => [c?.city?.trim().replace(/(^|\s)([a-z])/g, (m, a, b) => a + b.toUpperCase()), c?.state?.trim()].filter(Boolean).join(', ')
 export const contactKey = (c) => (c?.phone ? c.phone.replace(/\D/g, '').slice(-10) : (c?.name || '').trim().toLowerCase()) || ''
 export const contactLabel = (c) => c?.name || c?.phone || c?.address || 'Not set'
 export const hasContact = (c) => !!(c && (c.name || c.phone || c.address))
