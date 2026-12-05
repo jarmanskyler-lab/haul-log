@@ -115,7 +115,7 @@ export function useFirstPhoto(refId) {
 }
 
 // Name / phone / place, with recent people one tap away.
-export function ContactInput({ label, value, onChange, recent = [], showPlace = true }) {
+export function ContactInput({ label, value, onChange, recent = [], showPlace = true, billTo }) {
   const v = value || {}
   const set = (k) => (x) => onChange({ ...v, [k]: x })
   const picks = recent.filter((c) => hasContact(c) && contactKey(c) !== contactKey(v)).slice(0, 6)
@@ -123,7 +123,12 @@ export function ContactInput({ label, value, onChange, recent = [], showPlace = 
   const showAddr = showPlace && (more || v.address)
   return (
     <div className="contact-input">
-      {label && <div className="label">{label}</div>}
+      {(label || billTo) && (
+        <div className="label-row">
+          {label && <div className="label">{label}</div>}
+          {billTo && <label className="billto"><input type="checkbox" checked={billTo.checked} onChange={billTo.onToggle} /> Bill to</label>}
+        </div>
+      )}
       {picks.length > 0 && (
         <div className="chips small recent">
           {picks.map((c) => <button type="button" key={contactKey(c) + contactLabel(c)} onClick={() => onChange({ ...c })}>{contactLabel(c)}</button>)}

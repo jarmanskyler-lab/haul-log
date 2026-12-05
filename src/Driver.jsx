@@ -281,6 +281,7 @@ function DetailsSheet({ pickup, animals, onClose }) {
     return f.city || f.state ? f : { ...f, city: pickup.gpsPlace?.city || '', state: pickup.gpsPlace?.state || '' }
   })
   const [step, setStep] = useState('details')
+  const [payer, setPayer] = useState(animals[0]?.payer || 'delivery')
   const apply = useRef(null)
   const next = async () => {
     await put({ ...pickup, from })
@@ -290,9 +291,10 @@ function DetailsSheet({ pickup, animals, onClose }) {
   if (step === 'texts') return <PickupTextsSheet pickupId={pickup.id} onClose={onClose} />
   return (
     <Sheet title={`${animals.length} head picked up ${when(pickup.closedAt)}`} onClose={onClose}>
-      <ContactInput label="Picked up from" value={from} onChange={setFrom} recent={recent} />
+      <ContactInput label="Picked up from" value={from} onChange={setFrom} recent={recent}
+        billTo={{ checked: payer === 'pickup', onToggle: () => setPayer(payer === 'pickup' ? 'delivery' : 'pickup') }} />
       <div className="label big">Where are they going?</div>
-      <RouteEditor animals={animals} from={from} recent={recent} applyRef={apply} />
+      <RouteEditor animals={animals} from={from} recent={recent} applyRef={apply} payer={payer} setPayer={setPayer} />
       <div className="row tight">
         <PhotoButton label="＋ Paperwork photo" onFiles={(fs) => fs.forEach((f) => addPhoto(pickup.id, f, { kind: 'doc' }))} />
         <button onClick={async () => { await put({ ...pickup, from }); await reopenPickup(pickup); onClose() }}>＋ Add more animals</button>
@@ -306,13 +308,15 @@ function DetailsSheet({ pickup, animals, onClose }) {
 }
 
 // Delivery, bill to and price for all animals at once, or for checked ones.
-export function RouteEditor({ animals, from, recent: recentIn, onDone, applyRef }) {
+export function RouteEditor({ animals, from, recent: recentIn, onDone, applyRef, payer: payerIn, setPayer: setPayerIn }) {
   const recentLive = useRecentContacts()
   const recent = recentIn || recentLive
   const [mode, setMode] = useState(() => (new Set(animals.map((a) => contactKey(a.to))).size > 1 ? 'split' : 'one'))
   const [checked, setChecked] = useState(() => new Set(mode === 'one' ? animals.map((a) => a.id) : []))
   const [to, setTo] = useState(() => (mode === 'one' && animals.find((a) => hasContact(a.to))?.to) || emptyContact())
-  const [payer, setPayer] = useState(animals[0]?.payer || 'delivery')
+  const [payerOwn, setPayerOwn] = useState(animals[0]?.payer || 'delivery')
+  const payer = payerIn ?? payerOwn
+  const setPayer = setPayerIn ?? setPayerOwn
   const [payerOther, setPayerOther] = useState(animals[0]?.payerOther || emptyContact())
   const [pm, setPm] = useState('')
   const [amt, setAmt] = useState('')
@@ -339,9 +343,6 @@ export function RouteEditor({ animals, from, recent: recentIn, onDone, applyRef 
   }
   if (applyRef) applyRef.current = apply
 
-  const billBox = (key, label) => (
-    <label className="check"><input type="checkbox" checked={payer === key} onChange={() => setPayer(payer === key ? 'delivery' : key)} /> {label}</label>
-  )
   return (
     <div className="route">
       {animals.length > 1 && <Seg options={[['one', 'All to one place'], ['split', 'Different places']]} value={mode} onChange={(m) => { setMode(m); setChecked(new Set(m === 'one' ? animals.map((a) => a.id) : [])) }} />}
@@ -357,13 +358,14 @@ export function RouteEditor({ animals, from, recent: recentIn, onDone, applyRef 
           ))}
         </ol>
       </>}
-      <ContactInput label={mode === 'one' ? 'Delivering to' : `Delivering the ${target.length} checked to`} value={to} onChange={setTo} recent={recent} />
-      <div className="label">Bill to</div>
-      {billBox('pickup', hasContact(from) ? contactLabel(from) : 'pickup contact')}
-      {billBox('delivery', hasContact(to) ? contactLabel(to) : 'delivery contact')}
+      <ContactInput label={mode === 'one' ? 'Delivering to' : `Delivering the ${target.length} checked to`} value={to} onChange={setTo} recent={recent}
+        billTo={{ checked: payer === 'delivery', onToggle: () => setPayer(payer === 'delivery' ? 'pickup' : 'delivery') }} />
+      {!setPayerIn && (
+        <label className="check"><input type="checkbox" checked={payer === 'pickup'} onChange={() => setPayer(payer === 'pickup' ? 'delivery' : 'pickup')} /> Bill to pickup contact{hasContact(from) ? ` (${contactLabel(from)})` : ''}</label>
+      )}
       {payer === 'other'
         ? <><div className="muted small">Bill someone else:</div><ContactInput value={payerOther} onChange={setPayerOther} recent={recent} showPlace={false} /></>
-        : <button type="button" className="link" onClick={() => setPayer('other')}>someone else</button>}
+        : <button type="button" className="link" onClick={() => setPayer('other')}>Bill someone else</button>}
       <div className="label">Price <span className="muted">(leave blank to set later)</span></div>
       <Chips options={['Per head', 'Per mile', 'Whole load']} value={pm} onChange={setPm} small />
       {pm === 'Per head' && <Field label="$ per head" type="number" inputMode="decimal" value={amt} onChange={setAmt} />}

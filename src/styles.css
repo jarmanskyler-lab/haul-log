@@ -304,3 +304,6 @@ button.outline { color: var(--green); }
 .needs { color: var(--ink); }
 .needs .bigplace { font-size: 20px; }
 .needs .who { font-weight: 600; color: var(--green); }
+.label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.billto { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--green); background: #e8f5ee; padding: 6px 12px; border-radius: 99px; margin-top: 6px; }
+.billto input { width: 22px; height: 22px; }
