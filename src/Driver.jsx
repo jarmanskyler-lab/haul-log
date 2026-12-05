@@ -245,6 +245,13 @@ const tagParts = (list) => {
   const tagged = list.filter((a) => a.tag).map((a) => `${a.sex || 'Animal'} #${a.tag}`)
   return [...tagged, ...bySex(list.filter((a) => !a.tag))]
 }
+const countLine = (list, sign) => bySex(list).map((t) => sign + ' ' + t).join(', ')
+// Small price for a stop: "$200", or "needs price" when any animal has none.
+function StopPrice({ list }) {
+  if (!list?.length) return null
+  const none = list.some((a) => chargeOf(a) == null && a.price?.mode !== 'trailer')
+  return none ? <span className="sp miss"> · needs price</span> : <span className="sp"> · {money(list.reduce((t, a) => t + (chargeOf(a) || 0), 0))}</span>
+}
 const changeLine = (list, sign) => tagParts(list).map((t) => sign + ' ' + t).join(', ')
 
 function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPast, onStop, onAdd, onFixFrom, onNoDrop }) {
@@ -337,7 +344,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           <div className="rail"><i />{prog != null && s === last && <em />}</div>
           <div className="rt">
             <div className="rtop"><span><b>{s.name || <span className="miss">Who? Tap to add</span>}</b>{s.place || s.sub ? <span className="pl"> · {s.place || s.sub}</span> : null}</span>{(s.plus || s.minus) && <span className="chev">›</span>}</div>
-            {s.key !== 'start' && <div className="tm">{timeOnly(s.at)}</div>}
+            {s.key !== 'start' && <div className="tm">{timeOnly(s.at)}{s.minus && <StopPrice list={s.minus} />}</div>}
             {(s.plus || s.minus) && <div className="chg">{s.plus && <span className="on">{changeLine(s.plus, '+')}</span>}{s.minus && <span className="off">{changeLine(s.minus, '−')}</span>}</div>}
           </div>
         </div>
@@ -348,7 +355,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           <div className="rt">
             <div className="rtop"><span><b>{contactLabel(s.who)}</b>{cityState(s.who) && <span className="pl"> · {cityState(s.who)}</span>}</span><span className={i === 0 ? 'det' : 'chev'}>{i === 0 ? 'Details ›' : '›'}</span></div>
             <div className="chg">
-              {s.group && <span className="off">{changeLine(s.group.animals, '−')}</span>}
+              {s.group && <span className="off">{countLine(s.group.animals, '−')}</span>}{s.group && <StopPrice list={s.group.animals} />}
               {s.planned && <span className="on">load</span>}
             </div>
             {i === 0 && mapsLink(s.who) && <div className="nextline"><a href={mapsLink(s.who)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Directions</a></div>}
@@ -412,10 +419,6 @@ function StopSheet({ s, groups, pmap, onUnload, onLoad, onEdit, onClose }) {
   return (
     <Sheet full title={contactLabel(s.who)} onClose={onClose}>
       <p className="muted">{[cityState(s.who), s.who?.address].filter(Boolean).join(' · ')}</p>
-      {s.move && s.count > 1 && <div className="row tight moverow">
-        <button className="outline" disabled={s.idx === 0} onClick={async () => { await s.move(-1); onClose() }}>↑ Go here sooner</button>
-        <button className="outline" disabled={s.idx >= s.count - 1} onClick={async () => { await s.move(1); onClose() }}>↓ Later</button>
-      </div>}
       <div className="row tight">
         {mapsLink(s.who) && <a className="button" href={mapsLink(s.who)} target="_blank" rel="noreferrer">Directions</a>}
         {s.who?.phone && <a className="button" href={`tel:${s.who.phone}`}>Call</a>}
@@ -436,6 +439,7 @@ function StopSheet({ s, groups, pmap, onUnload, onLoad, onEdit, onClose }) {
         if (g) await putMany(g.animals.map((a) => ({ ...a, to: { ...c } })))
         onClose()
       }} />
+      {s.move && s.count > 1 && <ChangeOrder s={s} onClose={onClose} />}
       <ConfirmDelete label="Delete stop" what={g ? `${contactLabel(s.who)} (the ${g.animals.length} head go to "No drop yet")` : contactLabel(s.who)} onDelete={async () => {
         if (s.planned) await removeRecord(s.planned.id)
         if (g) await putMany(g.animals.map((a) => ({ ...a, to: emptyContact() })))
@@ -449,6 +453,18 @@ function StopSheet({ s, groups, pmap, onUnload, onLoad, onEdit, onClose }) {
 }
 
 // Edit a stop's name, phone and town.
+function ChangeOrder({ s, onClose }) {
+  const [open, setOpen] = useState(false)
+  if (!open) return <button className="link small-link" onClick={() => setOpen(true)}>Change order</button>
+  return (
+    <div className="moverow">
+      <span className="muted small">Stop {s.idx + 1} of {s.count}</span>
+      <button className="small" disabled={s.idx === 0} onClick={async () => { await s.move(-1); onClose() }}>↑ Earlier</button>
+      <button className="small" disabled={s.idx >= s.count - 1} onClick={async () => { await s.move(1); onClose() }}>↓ Later</button>
+    </div>
+  )
+}
+
 function StopEdit({ who, onSave }) {
   const [open, setOpen] = useState(false)
   const [c, setC] = useState(who || emptyContact())

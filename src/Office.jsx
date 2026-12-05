@@ -106,6 +106,7 @@ function Bills({ animals, pickups, trips }) {
   const weekAgo = Date.now() - 7 * 864e5
   const paidWeek = animals.filter((a) => a.paid && a.paidAt > weekAgo).reduce((s, a) => s + (chargeOf(a) || 0), 0)
     + trips.filter((t) => t.trailer?.paid && t.trailer.paidAt > weekAgo).reduce((s, t) => s + parseFloat(t.trailer.amount || 0), 0)
+  const needPrice = owed.reduce((s, g) => s + g.unpriced, 0)
   const totalOwed = owed.reduce((s, g) => s + g.total, 0) + trailers.reduce((s, t) => s + parseFloat(t.trailer.amount), 0)
   const months = useMemo(() => {
     const m = new Map()
@@ -126,7 +127,8 @@ function Bills({ animals, pickups, trips }) {
 
   return (
     <div>
-      <div className="owed-total"><span>Still owed</span><strong>{money(totalOwed)}</strong><small>Paid in the last 7 days: {money(paidWeek)}</small></div>
+      <div className="owed-total">{totalOwed > 0 || !needPrice ? <><span>Still owed</span><strong>{money(totalOwed)}</strong></> : null}
+        {needPrice > 0 && <span className={totalOwed > 0 ? 'needp small' : 'needp'}>{needPrice} head need{needPrice === 1 ? 's' : ''} a price</span>}<small>Paid in the last 7 days: {money(paidWeek)}</small></div>
       <h3>Who owes</h3>
       {!owed.length && !trailers.length && <p className="empty">Nobody owes anything right now.</p>}
       {owed.map((g) => (

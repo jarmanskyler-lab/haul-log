@@ -487,3 +487,12 @@ button.unload:disabled { opacity: .4; }
 .onboard .dsub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding-left: 14px; }
 .onboard .dsub b { font-size: 14px; }
 .onboard .dsub .leg { flex-basis: auto; padding-left: 0; margin-left: auto; font-size: 12px; }
+.rrow .sp { font-size: 12px; font-weight: 700; color: #374151; }
+.rrow .sp.miss { color: #dc2626; }
+.loadlist.off li { border: 2px solid #fca5a5; background: #fef2f2; }
+.owed-total .needp { font-size: 22px; font-weight: 800; color: #dc2626; }
+.owed-total .needp.small { font-size: 14px; }
+.small-link { font-size: 14px; display: block; margin: 14px auto 4px; }
+.moverow { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 14px 0 4px; flex: none; }
+.moverow button.small { padding: 6px 12px; font-size: 14px; }
+.moverow button.small { flex: none; }
