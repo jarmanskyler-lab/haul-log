@@ -296,7 +296,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           ))}
         </ul> : <div className="pl">Empty</div>}
       </div>
-      {past.map((s) => (
+      {past.filter((s) => s.key !== 'start').map((s) => (
         <div key={s.key} className={'rrow past' + (atLast && s === last ? ' atnow' : '') + (prog != null && s === last ? ' going' : '')} style={prog != null && s === last ? { '--prog': `${Math.round(prog * 100)}%`, '--prog-n': prog.toFixed(2) } : undefined} onClick={() => (s.pickup && !s.name ? onFixFrom(s.pickup) : s.plus || s.minus ? onPast(s) : null)}>
           <div className="rail"><i />{prog != null && s === last && <em />}</div>
           <div className="rt">
@@ -320,7 +320,6 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
         </div>
       ))}
       <div className="rrow addrow" onClick={onAdd}><div className="rail"><i>＋</i></div><div className="rt"><b>Add stop</b></div></div>
-      <div className="rrow ahead home"><div className="rail"><i /></div><div className="rt"><b>{HOME}</b><span className="pl"> · home</span></div></div>
     </div>
   )
 }
