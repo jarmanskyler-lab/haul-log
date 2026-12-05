@@ -171,6 +171,21 @@ export async function fillGpsPlace(rec) {
     if (now) await put({ ...now, gpsPlace: { city, state } })
   } catch { looked.delete(rec.id) }
 }
+// Town for where the phone is now (cached by ~1 mile square).
+export async function placeAt(pos) {
+  if (pos?.lat == null) return null
+  const key = 'here:' + pos.lat.toFixed(2) + ',' + pos.lng.toFixed(2)
+  const hit = await db.meta.get(key)
+  if (hit) return hit.value
+  if (!navigator.onLine) return null
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000)
+    const j = await (await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${pos.lat}&longitude=${pos.lng}&localityLanguage=en`, { signal: ctl.signal })).json()
+    const v = { city: j.city || j.locality || '', state: (j.principalSubdivisionCode || '').split('-')[1] || '' }
+    await db.meta.put({ key, value: v })
+    return v
+  } catch { return null }
+}
 export const pickupPlace = (p) => cityState(p?.from) || cityState(p?.gpsPlace)
 
 // Open a closed pickup again to add animals to it.

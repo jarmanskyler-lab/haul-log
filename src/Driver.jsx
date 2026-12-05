@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareFiles, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, planPickup, geocode, milesBetween, undoDelivery, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, pack, mediaBlob, fillGpsPlace, pickupPlace, roadMiles, HOME, endTrip, planPickup, geocode, milesBetween, undoDelivery, placeAt, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -86,7 +86,7 @@ function TruckHome({ animals, pickups }) {
       </div>
 
       <div className="dock">
-        <button className="bigplus" onClick={() => setStartOpen(true)}><span>＋</span><b>Load animals</b></button>
+        <button className="bigplus" onClick={() => setStartOpen(true)}><b>Load / Unload</b></button>
       </div>
 
       {pastView && <PastStopSheet s={pastView} animals={animals} onEdit={setEditA} onClose={() => setPastView(null)} />}
@@ -94,7 +94,8 @@ function TruckHome({ animals, pickups }) {
         onUnload={(g) => { setStopView(null); setDeliver(g) }}
         onLoad={(st) => { setStopView(null); startLoading(st) }}
         onEdit={setEditA} onClose={() => setStopView(null)} />}
-      {startOpen && <LoadStart planned={planned} onStart={startLoading} onClose={() => setStartOpen(false)} />}
+      {startOpen && <StopNow groups={groups} planned={planned} truck={truck} onLoad={startLoading}
+        onUnload={(g) => { setStartOpen(false); setDeliver(g) }} onClose={() => setStartOpen(false)} />}
       {planOpen && <PlanSheet onClose={() => setPlanOpen(false)} />}
       {details && <DetailsSheet pickup={pmap[details.p.id] || details.p} step0={details.step} animals={truck.filter((a) => a.pickupId === details.p.id)} onClose={() => setDetails(null)} />}
       {dropView && <DropScreen g={groups.find((g) => g.key === dropView.key) || dropView} pmap={pmap} onDeliver={() => { setDeliver(dropView); setDropView(null) }} onClose={() => setDropView(null)} />}
@@ -135,6 +136,40 @@ function LoadRow({ a, onTap, sub }) {
         {sub != null ? <div className="drop from">{sub}</div> : <div className={hasContact(a.to) ? 'drop' : 'drop unset'}>{hasContact(a.to) ? `→ ${[contactLabel(a.to), cityState(a.to)].filter(Boolean).join(', ')}` : 'Where to: not set'}</div>}
       </div>
     </li>
+  )
+}
+
+// Load / Unload: where are you (the phone usually knows), then add to or take off the trailer.
+function StopNow({ groups, planned, truck, onLoad, onUnload, onClose }) {
+  const recent = useRecentContacts()
+  const stops = [...groups.map((g) => ({ key: 'd' + g.key, who: g.to })), ...planned.map((p) => ({ key: 'p' + p.id, who: p.from, plannedId: p.id }))]
+  const { order, geo, here } = useStopOrder(stops)
+  const near = here && order.find((s) => geo[s.key] && milesBetween(here, geo[s.key]) < 0.5)
+  const [pick, setPick] = useState(null)
+  const [other, setOther] = useState(emptyContact())
+  const at = pick?.none ? null : pick || near
+  const place = at ? at.who : hasContact(other) ? other : null
+  const unload = () => {
+    const pre = truck.filter((a) => place && hasContact(a.to) && keyOf(a.to) === keyOf(place))
+    onUnload({ key: 'now', to: place, animals: truck, pre })
+  }
+  return (
+    <Sheet full title="Where are you?" onClose={onClose}>
+      {at ? <div className="atstop"><span>📍</span><div><b>{contactLabel(at.who)}</b><div className="muted small">{cityState(at.who)}</div></div>
+        <button className="link" onClick={() => { setPick(null); setOther(emptyContact()); if (near) setPick({ key: 'none', who: emptyContact(), none: true }) }}>Change</button></div> : <>
+        {order.length > 0 && <>
+          <div className="label">Your stops</div>
+          <ul className="loadlist">{order.map((s) => <li key={s.key} onClick={() => setPick(s)}><div><b>{contactLabel(s.who)}</b><div className="muted small">{cityState(s.who)}</div></div></li>)}</ul>
+          <div className="label">Or somewhere else</div>
+        </>}
+        <ContactInput label="Ranch / who" value={other} onChange={setOther} recent={recent} />
+      </>}
+      <div className="dock-static two">
+        <button className="primary big" onClick={() => onLoad({ from: place || {}, plannedId: at?.plannedId })}>＋ Load</button>
+        <button className="unload big" disabled={!truck.length || !place} onClick={unload}>− Unload</button>
+      </div>
+      {!place && <p className="muted small">Pick or type where you are to unload. Loading can skip it.</p>}
+    </Sheet>
   )
 }
 
@@ -225,10 +260,38 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
     stops.set(s.key, { ...s, planned: p })
   }
   const noDrop = truck.filter((a) => !hasContact(a.to))
-  const order = useStopOrder([...stops.values()])
+  // On the trailer, grouped by sex + where they got on + where they get off.
+  const onboard = [...truck.reduce((m, a) => {
+    const p = pmap[a.pickupId]
+    const key = [a.sex, a.pickupId, hasContact(a.to) ? k(a.to) : '?'].join('|')
+    const r = m.get(key) || { key, n: 0, sex: a.sex || 'Animal', pickupId: a.pickupId, at: p?.closedAt || a.pickedUpAt, from: p ? (hasContact(p.from) ? contactLabel(p.from) : pickupPlace(p) || 'Unknown') : '', to: hasContact(a.to) ? a.to : null }
+    r.n += 1; m.set(key, r); return m
+  }, new Map()).values()].sort((x, y) => (!!x.to - !!y.to) || x.at - y.at)
+  const { order, geo, here } = useStopOrder([...stops.values()])
   const last = past.at(-1)
+  const [town, setTown] = useState(null)
+  useEffect(() => { if (here) placeAt(here).then(setTown) }, [here?.lat?.toFixed(2), here?.lng?.toFixed(2)])
+  // Where you are: at a stop (within half a mile) or on the road between two.
+  const atStop = here && order.find((s) => geo[s.key] && milesBetween(here, geo[s.key]) < 0.5)
+  const atLast = here && last?.pickup?.lat != null && milesBetween(here, last.pickup) < 0.5
+  const whereTxt = !here ? 'Location off or not found yet'
+    : atStop ? `At ${contactLabel(atStop.who)}`
+    : atLast ? `At ${last.name || last.place}`
+    : `On the road${town?.city ? ` near ${[town.city, town.state].filter(Boolean).join(', ')}` : ''}${last && order[0] ? ` · between ${last.name || last.place} and ${contactLabel(order[0].who)}` : ''}`
   return (
     <div className="route">
+      <div className="here">
+        <div className="htop"><img src={import.meta.env.BASE_URL + 'trailer.svg'} alt="" /><b>On the trailer · {truck.length} head</b></div>
+        {truck.length > 0 ? <ul className="onboard">
+          {onboard.map((r) => (
+            <li key={r.key} className={r.to ? 'known' : 'unknown'} onClick={() => (r.to ? onStop(stops.get(k(r.to)) || { key: k(r.to), who: r.to }) : onNoDrop(pmap[r.pickupId]))}>
+              <b>{r.n} {r.sex}</b>
+              <span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''} → {r.to ? [contactLabel(r.to), r.to.city].filter(Boolean).join(', ') : 'where to?'}</span>
+            </li>
+          ))}
+        </ul> : <div className="pl">Empty</div>}
+      </div>
+      <div className="whereami">📍 {whereTxt}</div>
       {past.map((s) => (
         <div key={s.key} className="rrow past" onClick={() => (s.pickup && !s.name ? onFixFrom(s.pickup) : s.plus || s.minus ? onPast(s) : null)}>
           <div className="rail"><i /></div>
@@ -239,17 +302,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           </div>
         </div>
       ))}
-      <div className="here">
-        <div className="htop"><img src={import.meta.env.BASE_URL + 'trailer.svg'} alt="" /><b>On the trailer · {truck.length} head</b></div>
-        {last && <div className="pl">Since {last.name || last.place || HOME}{last.at ? ` · ${timeOnly(last.at)}` : ''}</div>}
-        {truck.length > 0 && <div className="counts">{bySex(truck).map((t) => <span key={t}>{t}</span>)}</div>}
-      </div>
-      {noDrop.length > 0 && (
-        <div className="rrow nodrop" onClick={() => onNoDrop(pmap[noDrop[0].pickupId])}>
-          <div className="rail"><i /></div>
-          <div className="rt"><b className="miss">No drop yet · tap to set</b><div className="chg"><span className="off">{changeLine(noDrop, '')}</span></div></div>
-        </div>
-      )}
+      <div className="youarehere"><span>You are here</span></div>
       {order.map((s, i) => (
         <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '')} onClick={() => onStop(s)}>
           <div className="rail"><i /></div>
@@ -267,6 +320,7 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
     </div>
   )
 }
+const shortDate = (t) => new Date(t).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })
 const timeOnly = (t) => (t ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' · ' + new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '')
 
 // The app picks the order: closest stop next, from where the phone is now. Without
@@ -288,7 +342,7 @@ function useStopOrder(stops) {
   return useMemo(() => {
     const known = stops.filter((s) => geo[s.key])
     const unknown = stops.filter((s) => !geo[s.key])
-    if (!here || !known.length) return stops
+    if (!here || !known.length) return { order: stops, geo, here }
     const out = []
     let at = here
     const left = [...known]
@@ -296,7 +350,7 @@ function useStopOrder(stops) {
       left.sort((a, b) => milesBetween(at, geo[a.key]) - milesBetween(at, geo[b.key]))
       const s = left.shift(); out.push(s); at = geo[s.key]
     }
-    return [...out, ...unknown]
+    return { order: [...out, ...unknown], geo, here }
   }, [sig, geo, here])
 }
 
@@ -912,7 +966,7 @@ export function TextCard({ who, role, animals, text, label }) {
 
 // ---------- delivery ----------
 function DeliverSheet({ group, pickups, onClose }) {
-  const [checked, setChecked] = useState(() => new Set(group.animals.map((a) => a.id)))
+  const [checked, setChecked] = useState(() => new Set((group.pre || group.animals).map((a) => a.id)))
   const [files, setFiles] = useState([])
   const [notes, setNotes] = useState('')
   const [done, setDone] = useState(null)
@@ -923,14 +977,15 @@ function DeliverSheet({ group, pickups, onClose }) {
     const at = Date.now()
     const d = await put({ id: uid(), kind: 'delivery', createdAt: at, at, ...pos, to: group.to, animalIds: list.map((a) => a.id), notes })
     await addEvent(d.id, 'delivered', { animalIds: list.map((a) => a.id), notes, tripId: list[0].tripId }, files.map((b) => ({ blob: b, kind: b.type?.startsWith('video') ? 'video' : 'photo', at })), pos)
-    await putMany(list.map((a) => ({ ...a, deliveredAt: at, deliveryId: d.id })))
+    await putMany(list.map((a) => ({ ...a, to: hasContact(a.to) && keyOf(a.to) === keyOf(group.to) ? a.to : { ...group.to }, deliveredAt: at, deliveryId: d.id })))
     for (const t of new Set(list.map((a) => a.tripId))) await closeTripIfEmpty(t)
     setDone({ list: list.map((a) => ({ ...a, deliveredAt: at })), at })
   }
   if (done) return <AfterDelivery to={group.to} list={done.list} at={done.at} pickups={pickups} onClose={onClose} />
   return (
     <Sheet title={`Deliver to ${contactLabel(group.to)}`} onClose={onClose}>
-      {group.animals.length === 1 ? <p className="bigline">{animalLine(group.animals[0])}</p> : (
+      {group.pre && <p className="muted">Highlighted ones were going here. Tap to change.</p>}
+      {group.animals.length === 1 && !group.pre ? <p className="bigline">{animalLine(group.animals[0])}</p> : (
         <ol className="pick-animals">
           {group.animals.map((a) => (
             <li key={a.id} className={checked.has(a.id) ? 'on' : ''} onClick={() => setChecked((s) => { const n = new Set(s); n.has(a.id) ? n.delete(a.id) : n.add(a.id); return n })}>
@@ -945,7 +1000,7 @@ function DeliverSheet({ group, pickups, onClose }) {
       </div>
       <Area label="Notes" value={notes} onChange={setNotes} />
       <div className="actions">
-        <button className="go big" onClick={save}>Delivered</button>
+        <button className="go big" onClick={save} disabled={!checked.size}>Unloaded{checked.size ? ` · ${checked.size} head` : ''}</button>
         <button onClick={onClose}>Cancel</button>
       </div>
       <p className="muted small">Time, date and GPS are saved automatically.</p>
