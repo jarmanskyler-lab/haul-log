@@ -20,6 +20,7 @@ export default function App() {
   const [tab, setTabState] = useState(() => (TABS.some(([k]) => k === localStorage.getItem('tab')) ? localStorage.getItem('tab') : 'truck'))
   const setTab = (t) => { localStorage.setItem('tab', t); setTabState(t); scrollTo(0, 0) }
   const [account, setAccount] = useState(false)
+  const [places, setPlaces] = useState(false)
   const [syncMsg, setSyncMsg] = useState('')
   const [user, setUser] = useState(undefined)
 
@@ -47,7 +48,8 @@ export default function App() {
   setWhoAmI(myName)
 
   return (
-    <Shell online={online} onGear={() => setAccount(!account)}>
+    <Shell online={online} onGear={() => setAccount(!account)} onPin={() => setPlaces(true)}>
+      {places && <Places onClose={() => setPlaces(false)} />}
       {syncMsg && <div className="sync">{syncMsg}</div>}
       {account ? <><button className="back" onClick={() => setAccount(false)}>‹ Back</button><Account user={user} /></>
         : tab === 'truck' ? <Truck /> : <Office tab={tab} />}
@@ -60,13 +62,14 @@ export default function App() {
   )
 }
 
-function Shell({ online, onGear, children }) {
+function Shell({ online, onGear, onPin, children }) {
   return (
     <div className="app">
       <header>
         <div className="brand"><img src={import.meta.env.BASE_URL + 'mark-green.svg'} alt="JH" /><h1><small>Steve Jarman</small>Livestock Transportation</h1></div>
         <div className="hright">
           {!online && <span className="net down">No signal · saving</span>}
+          {onPin && <button className="gear pin" onClick={onPin} aria-label="Places">📍</button>}
           {onGear && <button className="gear" onClick={onGear} aria-label="Account and sync">⚙</button>}
         </div>
       </header>
@@ -130,7 +133,6 @@ function NamePrompt({ onDone }) {
 
 function Account({ user }) {
   const [msg, setMsg] = useState('')
-  const [placesOpen, setPlacesOpen] = useState(false)
   const pending = useLiveQuery(async () => (await db.loads.where('synced').equals(0).count()) + (await db.events.where('synced').equals(0).count()) + (await db.media.where('synced').equals(0).count()), [], 0)
   const last = useLiveQuery(() => db.meta.get('lastSync'), [])
   const old = useLiveQuery(() => db.loads.filter((r) => !r.kind).toArray(), [], [])
@@ -148,8 +150,6 @@ function Account({ user }) {
   const run = async () => { setMsg('Syncing…'); try { setMsg((await syncNow()) || 'Up to date.') } catch (e) { setMsg(e.message) } }
   return (
     <>
-    <button className="primary big wide" onClick={() => setPlacesOpen(true)}>📍 Places</button>
-    {placesOpen && <Places onClose={() => setPlacesOpen(false)} />}
     <div className="box">
       <h3>Account and sync</h3>
       {backupConfigured() ? <>
