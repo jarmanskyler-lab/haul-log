@@ -508,3 +508,7 @@ button.unload:disabled { opacity: .4; }
 .placelist .chev { color: #9ca3af; font-size: 20px; }
 .pnote { font-size: 13px; color: #92400e; background: #fffbeb; border-radius: 8px; padding: 2px 8px; margin-top: 3px; display: inline-block; }
 .pnote.big { font-size: 15px; padding: 8px 10px; display: block; }
+/* SJ brand (Skyler's logo, 2026-12-05) */
+:root { --green: #3a7850; --green2: #2e6140; --go: #3a7850; --ink: #1c201e; }
+header { border-bottom: 3px solid var(--green); }
+.brand img.logo { width: auto; height: 46px; display: block; }

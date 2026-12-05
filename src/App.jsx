@@ -66,7 +66,7 @@ function Shell({ online, onGear, onPin, children }) {
   return (
     <div className="app">
       <header>
-        <div className="brand"><img src={import.meta.env.BASE_URL + 'mark-green.svg'} alt="JH" /><h1><small>Steve Jarman</small>Livestock Transportation</h1></div>
+        <div className="brand"><img className="logo" src={import.meta.env.BASE_URL + 'logo.png'} alt="Steve Jarman Livestock Transportation" /></div>
         <div className="hright">
           {!online && <span className="net down">No signal · saving</span>}
           {onPin && <button className="gear pin" onClick={onPin} aria-label="Places">📍</button>}
