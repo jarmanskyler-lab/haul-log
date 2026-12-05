@@ -477,3 +477,13 @@ button.unload:disabled { opacity: .4; }
 .onboard li .leg { order: 2; }
 .route .autoorder { font-size: 13px; margin: 2px 0 4px 32px; }
 .moverow button { flex: 1; }
+/* trailer: assigned animals grouped by where they unload */
+.onboard li.drop { display: block; padding: 4px 0; }
+.onboard li.drop::before { display: none; }
+.onboard .dhead { display: flex; align-items: center; gap: 6px; }
+.onboard .dhead::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; }
+.onboard .dhead b { font-size: 14px; color: var(--green); }
+.onboard .dn { margin-left: auto; font-size: 12px; font-weight: 700; color: #6b7280; }
+.onboard .dsub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding-left: 14px; }
+.onboard .dsub b { font-size: 14px; }
+.onboard .dsub .leg { flex-basis: auto; padding-left: 0; margin-left: auto; font-size: 12px; }

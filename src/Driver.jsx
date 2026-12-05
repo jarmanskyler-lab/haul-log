@@ -284,6 +284,11 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
   }, new Map()).values()].sort((x, y) => (!!x.to - !!y.to) || x.at - y.at)
   const manual = trip?.stopOrder || metaOrder
   const { order, geo, here } = useStopOrder([...stops.values()], manual)
+  // Assigned animals are grouped by where they unload, in route order.
+  const drops = [...onboard.filter((r) => r.to).reduce((m, r) => {
+    const d = m.get(k(r.to)) || { key: k(r.to), to: r.to, rows: [], n: 0 }
+    d.rows.push(r); d.n += r.n; m.set(d.key, d); return m
+  }, new Map()).values()].sort((a, b) => { const i = (d) => { const x = order.findIndex((s) => s.key === d.key); return x < 0 ? 1e9 : x }; return i(a) - i(b) })
   const move = (key, dir) => {
     const keys = order.map((x) => x.key); const i = keys.indexOf(key); const j = i + dir
     if (i < 0 || j < 0 || j >= keys.length) return
@@ -310,11 +315,19 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
       <div className="here">
         <div className="htop"><img src={import.meta.env.BASE_URL + 'trailer.svg'} alt="" /><b>On the trailer · {truck.length} head</b></div>
         {truck.length > 0 ? <ul className="onboard">
-          {onboard.map((r) => (
-            <li key={r.key} className={r.to ? 'known' : 'unknown'} onClick={() => (r.to ? onStop(stops.get(k(r.to)) || { key: k(r.to), who: r.to }) : onNoDrop(pmap[r.pickupId], r.ids))}>
-              <b>{r.n} {r.sex}</b>{r.tags.length > 0 && <span className="tags">{r.tags.map((t, i) => <span key={t.id}>{i ? ', ' : ''}#{t.tag}{t.color ? <small> ({String(t.color).toLowerCase()})</small> : null}</span>)}</span>}
-              <span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''} → {r.to ? [contactLabel(r.to), r.to.city].filter(Boolean).join(', ') : '?'}</span>
-              {!r.to && <span className="finish">Details ›</span>}
+          {onboard.filter((r) => !r.to).map((r) => (
+            <li key={r.key} className="unknown" onClick={() => onNoDrop(pmap[r.pickupId], r.ids)}>
+              <b>{r.n} {r.sex}</b><Tags r={r} />
+              <span className="finish">Details ›</span>
+              <span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''} → ?</span>
+            </li>
+          ))}
+          {drops.map((d) => (
+            <li key={d.key} className="known drop" onClick={() => onStop(stops.get(d.key) || { key: d.key, who: d.to })}>
+              <div className="dhead"><b>{[contactLabel(d.to), d.to.city].filter(Boolean).join(', ')}</b><span className="dn">{d.n} head ›</span></div>
+              {d.rows.map((r) => (
+                <div key={r.key} className="dsub"><b>{r.n} {r.sex}</b><Tags r={r} /><span className="leg">{r.from}{r.at ? ` ${shortDate(r.at)}` : ''}</span></div>
+              ))}
             </li>
           ))}
         </ul> : <div className="pl">Empty</div>}
@@ -346,6 +359,9 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
       <div className="rrow addrow" onClick={onAdd}><div className="rail"><i>＋</i></div><div className="rt"><b>Add stop</b></div></div>
     </div>
   )
+}
+function Tags({ r }) {
+  return r.tags.length > 0 ? <span className="tags">{r.tags.map((t, i) => <span key={t.id}>{i ? ', ' : ''}#{t.tag}{t.color ? <small> ({String(t.color).toLowerCase()})</small> : null}</span>)}</span> : null
 }
 const shortDate = (t) => new Date(t).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })
 const timeOnly = (t) => (t ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' · ' + new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '')
