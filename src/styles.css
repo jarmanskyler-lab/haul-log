@@ -315,3 +315,8 @@ button.outline { color: var(--green); }
 .pricerow { background: #f6f8f7; border-radius: 12px; padding: 4px 12px 8px; margin: 10px 0; }
 .allsent { font-size: 20px; font-weight: 700; color: var(--green); text-align: center; margin: 16px 0; }
 .bigline { font-size: 19px; font-weight: 700; margin: 6px 0 10px; }
+.info { background: #f6f8f7; border-radius: 12px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 4px; }
+.info > div { display: grid; grid-template-columns: 80px 1fr; gap: 8px; }
+.info span { color: var(--muted); }
+.needs .primary { margin: 6px 0 0; }
+.achip { cursor: pointer; }

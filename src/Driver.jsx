@@ -24,6 +24,7 @@ function TruckHome({ animals, pickups }) {
   const [deliver, setDeliver] = useState(null)
   const [noteOpen, setNoteOpen] = useState(false)
   const [details, setDetails] = useState(null)
+  const [editA, setEditA] = useState(null)
   const pmap = Object.fromEntries(pickups.map((p) => [p.id, p]))
   // Pickups that still need who they came from, or where some of them are going.
   const needs = pickups
@@ -53,12 +54,13 @@ function TruckHome({ animals, pickups }) {
       ) : null}
 
       {needs.map(({ p, list }) => (
-        <button key={p.id} className="needs" onClick={() => setDetails(p)}>
+        <section key={p.id} className="needs">
           <div className="row"><b className="bigplace">{pickupPlace(p) || 'Location not known yet'}</b><span className="pill gold">{list.length} head</span></div>
           {(p.from?.address || p.from?.name) && <div className="who">{[p.from.address, p.from.name].filter(Boolean).join(' · ')}</div>}
-          <div className="strip">{list.slice(0, 6).map((a) => <AnimalChip key={a.id} a={a} />)}</div>
-          <span className="muted">Loaded {when(p.closedAt)} · <b>Needs details.</b> Tap to add who, where to and price.</span>
-        </button>
+          <div className="strip">{list.map((a) => <AnimalChip key={a.id} a={a} onTap={() => setEditA(a)} />)}</div>
+          <span className="muted">Loaded {when(p.closedAt)}. Tap an animal to see or change it.</span>
+          <button className="primary wide" onClick={() => setDetails(p)}>Add who, where to and price</button>
+        </section>
       ))}
 
       <h3>On the truck{truck.length ? ` · ${truck.length} head` : ''}</h3>
@@ -73,6 +75,7 @@ function TruckHome({ animals, pickups }) {
       {details && <DetailsSheet pickup={pmap[details.id] || details} animals={truck.filter((a) => a.pickupId === details.id)} onClose={() => setDetails(null)} />}
       {deliver && <DeliverSheet group={deliver} pickups={pmap} onClose={() => setDeliver(null)} />}
       {noteOpen && <NoteSheet truck={truck} onClose={() => setNoteOpen(false)} />}
+      {editA && <EditAnimalSheet a={editA} onClose={() => setEditA(null)} />}
     </div>
   )
 }
@@ -255,6 +258,8 @@ export function ConfirmDelete({ what, onDelete, label = 'Delete' }) {
 
 export function EditAnimalSheet({ a, onClose, extra }) {
   const [x, setX] = useState(a)
+  const pickup = useLiveQuery(() => (a.pickupId ? db.loads.get(a.pickupId) : null), [a.pickupId])
+  const [route, setRoute] = useState(false)
   const photos = useLiveQuery(() => db.media.where('loadId').equals(a.id).toArray(), [a.id], [])
   const set = (k) => (v) => setX((o) => ({ ...o, [k]: v }))
   const save = async () => { await put(x); onClose() }
@@ -264,6 +269,14 @@ export function EditAnimalSheet({ a, onClose, extra }) {
         {photos.map((m) => <Thumb key={m.id} m={m} size={72} />)}
         <PhotoButton label="＋ Photo" className="addphoto" onFiles={(fs) => fs.forEach((f) => addPhoto(a.id, f, { animalId: a.id }))} />
       </div>
+      <div className="info">
+        <div><span>From</span><b>{pickup ? [contactLabel(pickup.from) !== 'Not set' ? contactLabel(pickup.from) : '', pickupPlace(pickup)].filter(Boolean).join(', ') || 'Not set' : '—'}</b></div>
+        <div><span>Loaded</span><b>{when(a.pickedUpAt)}</b></div>
+        <div><span>Going to</span><b>{hasContact(a.to) ? [contactLabel(a.to), cityState(a.to)].filter(Boolean).join(', ') : 'Not set yet'}</b></div>
+        <div><span>Bill to</span><b>{contactLabel(payerOf(a, pickup ? { [pickup.id]: pickup } : {}))}{chargeOf(a) != null ? ` · ${money(chargeOf(a))}` : ''}</b></div>
+        {a.deliveredAt && <div><span>Delivered</span><b>{when(a.deliveredAt)}</b></div>}
+        {!a.deliveredAt && <button className="link" onClick={() => setRoute(true)}>Change where it's going, bill to or price</button>}
+      </div>
       <AnimalFields x={x} set={set} />
       {extra?.(x, setX)}
       <div className="actions">
@@ -271,6 +284,7 @@ export function EditAnimalSheet({ a, onClose, extra }) {
         <button onClick={onClose}>Cancel</button>
       </div>
       <ConfirmDelete what={animalLine(a)} onDelete={async () => { await removeRecord(a.id); onClose() }} />
+      {route && <Sheet title={`Where is ${animalLine(a)} going?`} onClose={() => setRoute(false)}><RouteEditor animals={[a]} from={pickup?.from} onDone={() => { setRoute(false); onClose() }} /></Sheet>}
     </Sheet>
   )
 }
