@@ -23,6 +23,7 @@ export default function App() {
   const [user, setUser] = useState(undefined)
 
   const [ready, setReady] = useState(false)
+  useEffect(() => { const go = () => { setAccount(false); setTab('truck') }; addEventListener('go-load', go); return () => removeEventListener('go-load', go) }, [])
   useEffect(() => {
     const go = () => { if (document.visibilityState === 'visible') autoEndTrip().catch(() => {}) }
     go(); const id = setInterval(go, 5 * 60e3)

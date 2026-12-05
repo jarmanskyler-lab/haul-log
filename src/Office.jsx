@@ -28,7 +28,7 @@ function Animals({ animals, pickups }) {
   const on = shown.filter((a) => !a.deliveredAt).length
   return (
     <div>
-      <h3>Animals · {shown.length} head{on ? ` · ${on} on now` : ''}</h3>
+      <div className="rtop"><h3>Animals · {shown.length} head{on ? ` · ${on} on now` : ''}</h3><button className="roundplus" aria-label="Add animal" onClick={() => { sessionStorage.setItem('openLoad', '1'); dispatchEvent(new Event('go-load')) }}>＋</button></div>
       {!shown.length && <p className="empty">Nothing loaded yet.</p>}
       <ul className="alog">
         {shown.map((a) => <AnimalRow key={a.id} a={a} from={pickups[a.pickupId]?.from} onTap={() => setEdit(a)} />)}

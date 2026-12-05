@@ -471,3 +471,4 @@ button.unload:disabled { opacity: .4; }
 .onboard .tags { font-size: 13px; font-weight: 600; color: #374151; }
 .onboard .tags small { font-size: 11px; font-weight: 500; color: #6b7280; }
 .onboard .leg { flex-basis: 100%; padding-left: 14px; }
+.roundplus { width: 40px; height: 40px; border-radius: 50%; background: var(--green); color: #fff; border: 0; font-size: 24px; font-weight: 800; line-height: 1; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }

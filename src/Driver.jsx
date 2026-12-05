@@ -52,7 +52,7 @@ function TruckHome({ animals, pickups }) {
     await db.meta.delete('pendingStart')
     await openPickup(st?.value || {})
   })
-  const [startOpen, setStartOpen] = useState(false)
+  const [startOpen, setStartOpen] = useState(() => { const v = sessionStorage.getItem('openLoad'); sessionStorage.removeItem('openLoad'); return !!v })
   const planned = pickups.filter((p) => p.planned).sort((a, b) => a.createdAt - b.createdAt)
   // Opens the camera inside the tap (phones require it) and remembers who it's for.
   const startLoading = (st) => { db.meta.put({ key: 'pendingStart', value: st }); setStartOpen(false); openCam('image/*') }
