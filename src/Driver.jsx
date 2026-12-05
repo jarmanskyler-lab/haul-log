@@ -296,9 +296,8 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           ))}
         </ul> : <div className="pl">Empty</div>}
       </div>
-      <div className="whereami">📍 {whereTxt}</div>
       {past.map((s) => (
-        <div key={s.key} className="rrow past" onClick={() => (s.pickup && !s.name ? onFixFrom(s.pickup) : s.plus || s.minus ? onPast(s) : null)}>
+        <div key={s.key} className={'rrow past' + (atLast && s === last ? ' atnow' : '')} onClick={() => (s.pickup && !s.name ? onFixFrom(s.pickup) : s.plus || s.minus ? onPast(s) : null)}>
           <div className="rail"><i /></div>
           <div className="rt">
             <div className="rtop"><span><b>{s.name || <span className="miss">Who? Tap to add</span>}</b>{s.place || s.sub ? <span className="pl"> · {s.place || s.sub}</span> : null}</span>{(s.plus || s.minus) && <span className="chev">›</span>}</div>
@@ -307,9 +306,9 @@ function RouteView({ trip, animals, truck, pickups, pmap, groups, planned, onPas
           </div>
         </div>
       ))}
-      <div className="youarehere"><span>You are here</span></div>
+      {!atStop && !atLast && <div className="youarehere"><span>You are here{here && town?.city ? ` · near ${[town.city, town.state].filter(Boolean).join(', ')}` : ''}</span></div>}
       {order.map((s, i) => (
-        <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '')} onClick={() => onStop(s)}>
+        <div key={s.key} className={'rrow ahead' + (i === 0 ? ' next' : '') + (atStop === s ? ' atnow' : '')} onClick={() => onStop(s)}>
           <div className="rail"><i /></div>
           <div className="rt">
             <div className="rtop"><span><b>{contactLabel(s.who)}</b>{cityState(s.who) && <span className="pl"> · {cityState(s.who)}</span>}</span><span className={i === 0 ? 'det' : 'chev'}>{i === 0 ? 'Details ›' : '›'}</span></div>

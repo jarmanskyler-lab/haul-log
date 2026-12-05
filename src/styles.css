@@ -417,3 +417,20 @@ button.unload:disabled { opacity: .4; }
 .rrow.past b { color: #4b5563; }
 .onboard { gap: 4px; }
 .onboard li { flex-wrap: wrap; row-gap: 0; }
+/* tighter trailer + route */
+.here { padding: 8px 12px; margin: 4px 0 8px; border-width: 2px; }
+.here .htop b { font-size: 16px; }
+.onboard { gap: 0; margin-top: 4px; }
+.onboard li { background: none; border: 0; border-radius: 0; padding: 3px 0; gap: 6px; align-items: baseline; border-top: 1px solid #e3efe8; }
+.onboard li:first-child { border-top: 0; }
+.onboard li::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; transform: translateY(-1px); }
+.onboard li.unknown::before { background: #dc2626; }
+.onboard li b { font-size: 14px; }
+.onboard .leg { font-size: 13px; color: #4b5563; }
+.rrow { padding: 3px 0; }
+.rrow .rt { padding: 6px 10px; }
+.rrow b { font-size: 15px; }
+.rrow .tm, .rrow .pl { font-size: 13px; }
+.chg { font-size: 13px; }
+.rrow.atnow .rail i { background: #dc2626 !important; border-color: #dc2626 !important; box-shadow: 0 0 0 4px #dc262633; }
+.youarehere { margin: 2px 0 2px 32px; }
