@@ -294,3 +294,10 @@ button.primary, button.go, .bigplus, .danger-fill { color: #fff; }
 button.outline { color: var(--green); }
 .plain { padding-left: 18px; margin: 8px 0; }
 .plain li { margin: 4px 0; }
+.sheet-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.sheet-top h2 { margin: 0; font-size: 20px; flex: 1; min-width: 0; }
+.backbtn { border: 0; background: #f3f4f6; color: var(--green); font-weight: 700; padding: 8px 12px; border-radius: 99px; white-space: nowrap; }
+.sheet { position: relative; }
+.dock.two .bigplus { gap: 6px; padding: 12px 6px; }
+.dock.two .bigplus span { font-size: 32px; }
+.dock.two .bigplus b, .dock.two .go, .dock.two .outline { white-space: nowrap; font-size: 18px; }

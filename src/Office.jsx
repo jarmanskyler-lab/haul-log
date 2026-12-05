@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   db, put, putMany, all, removeRecord, animalLine, contactLabel, cityState, contactKey, hasContact, emptyContact,
-  payerOf, chargeOf, money, billText, smsLink, when, where, haulTime, KEEP_DAYS, deletePickup, undoDelivery
+  payerOf, chargeOf, money, billText, smsLink, when, where, haulTime, KEEP_DAYS, deletePickup, undoDelivery, reopenPickup
 } from './db'
 import { Field, Seg, Sheet, Thumb, useFirstPhoto, MediaGrid, ContactInput, useRecentContacts } from './ui'
 import { EditAnimalSheet, RouteEditor, TextCard, ConfirmDelete } from './Driver'
@@ -237,6 +237,7 @@ function TripSheet({ t, animals, pickups, onClose }) {
               {(s.got || s.off) && <div className="muted small">On the truck after: {count} head</div>}
               {s.pickup && <div className="stop-actions">
                 <button className="link" onClick={() => setEditFrom(s.pickup)}>Edit</button>
+                <button className="link" onClick={async () => { await reopenPickup(s.pickup); onClose(); document.querySelector('.tabbar button')?.click() }}>＋ Add animals</button>
                 <ConfirmDelete what={`this pickup and its ${s.got.length} head`} onDelete={async () => { await deletePickup(s.pickup); onClose() }} />
               </div>}
               {s.delivery && <ConfirmDelete label="Undo" what={`this delivery (the ${s.off.length} head go back on the truck)`} onDelete={() => undoDelivery(s.delivery)} />}

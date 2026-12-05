@@ -130,6 +130,13 @@ export async function undoDelivery(d) {
   await removeRecord(d.id)
 }
 
+// Open a closed pickup again to add animals to it.
+export async function reopenPickup(p) {
+  const t = p.tripId && (await db.loads.get(p.tripId))
+  if (t?.endedAt) await put({ ...t, endedAt: null })
+  await put({ ...p, closedAt: null })
+}
+
 export async function openPickup() {
   const pos = await getPosition()
   const trip = await currentTrip()

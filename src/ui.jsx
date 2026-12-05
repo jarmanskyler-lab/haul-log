@@ -42,7 +42,10 @@ export function Sheet({ title, onClose, children }) {
   return (
     <div className="sheet-bg" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        {title && <h2>{title}</h2>}
+        <div className="sheet-top">
+          <button type="button" className="backbtn" onClick={onClose}>‹ Back</button>
+          {title && <h2>{title}</h2>}
+        </div>
         {children}
       </div>
     </div>

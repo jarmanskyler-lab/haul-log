@@ -4,7 +4,7 @@ import {
   db, uid, put, putMany, all, addEvent, addPhoto, openPickup, newAnimal, onTruck, byDelivery, closeTripIfEmpty,
   animalLine, contactLabel, cityState, hasContact, contactKey, emptyContact, payerOf, chargeOf, money, needsMilking,
   pickupTextForSeller, pickupTextForBuyer, deliveredText, deliveredBillText, billText, smsLink, shareWithPhotos, mapsLink,
-  getPosition, when, removeRecord, deletePickup, solid, SEXES, COLORS, YARDS
+  getPosition, when, removeRecord, deletePickup, solid, reopenPickup, SEXES, COLORS, YARDS
 } from './db'
 import { Field, Area, Select, Chips, Seg, Sheet, useCamera, PhotoButton, Thumb, useFirstPhoto, ContactInput, useRecentContacts, useBlobUrl } from './ui'
 import { fetchBlob } from './sync'
@@ -77,13 +77,15 @@ function TruckHome({ animals, pickups }) {
 
 function DropCard({ g, onDeliver }) {
   const [open, setOpen] = useState(false)
+  const [edit, setEdit] = useState(null)
   return (
     <section className="box group">
       <div className="row" onClick={() => setOpen(!open)}>
         <div><b>To {contactLabel(g.to)}</b>{cityState(g.to) && <div className="place">{cityState(g.to)}</div>}</div>
         <span className="pill">{g.animals.length} head {open ? '▴' : '▾'}</span>
       </div>
-      <div className="strip" onClick={() => setOpen(!open)}>{g.animals.map((a) => <AnimalChip key={a.id} a={a} />)}</div>
+      <div className="strip">{g.animals.map((a) => <AnimalChip key={a.id} a={a} onTap={() => setEdit(a)} />)}</div>
+      {edit && <EditAnimalSheet a={edit} onClose={() => setEdit(null)} />}
       {open && (
         <div className="row actions tight">
           {g.to?.phone && <a className="button" href={`tel:${g.to.phone}`}>Call</a>}
@@ -96,9 +98,9 @@ function DropCard({ g, onDeliver }) {
   )
 }
 
-function AnimalChip({ a }) {
+function AnimalChip({ a, onTap }) {
   const m = useFirstPhoto(a.id)
-  return <div className="achip"><Thumb m={m} size={56} /><span>{animalLine(a)}</span></div>
+  return <div className="achip" onClick={onTap ? (e) => { e.stopPropagation(); onTap() } : undefined}><Thumb m={m} size={56} /><span>{animalLine(a)}</span></div>
 }
 
 // ---------- loading: ＋ → photos → card → Add another / Done ----------
@@ -214,7 +216,7 @@ function AnimalCard({ title, animal, blobs, onChange, onPhoto, onVideo, onRemove
   return (
     <div className="sheet-bg">
       <div className="sheet animal-card">
-        <div className="row"><h2>{title}</h2><button className="small" onClick={onCancel}>Cancel</button></div>
+        <div className="sheet-top"><button type="button" className="backbtn" onClick={onCancel}>‹ Cancel</button><h2>{title}</h2></div>
         <div className="photos">
           {blobs.map((b, i) => <BlobThumb key={i} blob={b} onRemove={() => onRemovePhoto(i)} />)}
           <button type="button" className="addphoto" onClick={onPhoto}>＋<br />Photo</button>
@@ -281,7 +283,10 @@ function DetailsSheet({ pickup, animals, onClose }) {
       <ContactInput label="Picked up from" value={from} onChange={setFrom} recent={recent} />
       <div className="label big">Where are they going?</div>
       <RouteEditor animals={animals} from={from} recent={recent} applyRef={apply} />
-      <PhotoButton label="＋ Paperwork photo" onFiles={(fs) => fs.forEach((f) => addPhoto(pickup.id, f, { kind: 'doc' }))} />
+      <div className="row tight">
+        <PhotoButton label="＋ Paperwork photo" onFiles={(fs) => fs.forEach((f) => addPhoto(pickup.id, f, { kind: 'doc' }))} />
+        <button onClick={async () => { await put({ ...pickup, from }); await reopenPickup(pickup); onClose() }}>＋ Add more animals</button>
+      </div>
       <div className="actions">
         <button className="primary big" onClick={next}>Save and send texts</button>
       </div>
