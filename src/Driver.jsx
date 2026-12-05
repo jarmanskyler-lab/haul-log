@@ -143,6 +143,16 @@ function StopNow({ groups, planned, truck, onLoad, onUnload, onClose }) {
   const near = here && order.find((s) => geo[s.key] && milesBetween(here, geo[s.key]) < 0.5)
   const [pick, setPick] = useState(null)
   const [other, setOther] = useState(emptyContact())
+  const [gpsFilled, setGpsFilled] = useState(false)
+  // Not at a known stop: fill the town and state from GPS so Load works with one tap.
+  useEffect(() => {
+    if (!here || near) return
+    placeAt(here).then((v) => {
+      if (!v?.city && !v?.state) return
+      setOther((o) => (o.city || o.state ? o : { ...o, city: v.city || '', state: v.state || '' }))
+      setGpsFilled(true)
+    })
+  }, [here?.lat, here?.lng, !!near])
   const at = pick?.none ? null : pick || near
   const place = at ? at.who : hasContact(other) ? other : null
   const unload = () => {
@@ -159,12 +169,13 @@ function StopNow({ groups, planned, truck, onLoad, onUnload, onClose }) {
           <div className="label">Or somewhere else</div>
         </>}
         <ContactInput label="Ranch / who" value={other} onChange={setOther} recent={recent} />
+        {gpsFilled && <p className="muted small">Town filled in from GPS. Add the ranch name if you know it.</p>}
       </>}
       <div className="dock-static two">
-        <button className="primary big" onClick={() => onLoad({ from: place || {}, plannedId: at?.plannedId })}>＋ Load</button>
+        <button className="primary big" onClick={() => onLoad({ from: place || (cityState(other) ? other : {}), plannedId: at?.plannedId })}>＋ Load</button>
         <button className="unload big" disabled={!truck.length || !place} onClick={unload}>− Unload</button>
       </div>
-      {!place && <p className="muted small">Pick or type where you are to unload. Loading can skip it.</p>}
+      {!place && <p className="muted small">To unload, pick a stop or type the ranch name.</p>}
     </Sheet>
   )
 }

@@ -132,10 +132,11 @@ export function ContactInput({ label, value, onChange, recent = [], showPlace = 
   // Type-ahead: saved ranches and people whose name starts with (or contains) what's typed.
   const q = (v.name || '').trim().toLowerCase()
   const [focus, setFocus] = useState(false)
-  const filled = !!(v.phone || v.city)
+  const filled = !!v.phone
+  const sameTown = (c) => (v.city && (c.city || '').toLowerCase() === v.city.toLowerCase() ? 0 : 1)
   const picks = q.length < 2 || filled ? [] : recent
     .filter((c) => hasContact(c) && (c.name || '').toLowerCase().includes(q))
-    .sort((x, y) => (x.name || '').toLowerCase().indexOf(q) - (y.name || '').toLowerCase().indexOf(q))
+    .sort((x, y) => sameTown(x) - sameTown(y) || (x.name || '').toLowerCase().indexOf(q) - (y.name || '').toLowerCase().indexOf(q))
     .slice(0, 3)
   const [more, setMore] = useState(false)
   const showAddr = showPlace && (more || v.address)
