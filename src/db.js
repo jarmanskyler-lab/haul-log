@@ -104,13 +104,13 @@ export async function currentTrip() {
   if (open) return open
   return put({ id: uid(), kind: 'trip', startedAt: Date.now(), endedAt: null, createdAt: Date.now(), trailer: { amount: '', payer: emptyContact(), paid: false } })
 }
-// Ends a trip once nothing from it is left on the truck.
-export async function closeTripIfEmpty(tripId) {
-  if (!tripId) return
-  const animals = await all('animal')
-  const left = animals.filter((a) => a.tripId === tripId && a.pickedUpAt && !a.deliveredAt)
-  const t = await db.loads.get(tripId)
-  if (t && !left.length && !t.endedAt) await put({ ...t, endedAt: Date.now() })
+// A trip runs from home (Ellensburg) back to home. It stays open after the truck
+// empties, until someone taps "Back in Ellensburg".
+export const HOME = 'Ellensburg'
+export async function closeTripIfEmpty() {}
+export async function endTrip(t) {
+  const pos = await getPosition().catch(() => null)
+  await put({ ...t, endedAt: Date.now(), endLat: pos?.lat ?? null, endLng: pos?.lng ?? null })
 }
 
 // Delete a pickup entered by mistake, with the animals that got on there.

@@ -334,3 +334,16 @@ button.outline { color: var(--green); }
 .page .sheet-top h2 { font-size: 24px; }
 .loadlist .drop.from { color: var(--muted, #6b7280); font-weight: 600; }
 .box.group { cursor: pointer; }
+/* One card style on Truck */
+.box.load { border: 1px solid var(--line); border-radius: 16px; cursor: pointer; }
+.box.load.missing { border: 2px solid #d97706; }
+.box.load .bigplace { font-size: 20px; }
+.lines { display: grid; gap: 4px; margin: 8px 0 10px; }
+.lines > div { display: flex; gap: 10px; align-items: baseline; }
+.lines span { width: 48px; flex: none; color: #6b7280; font-size: 14px; }
+.lines b { font-size: 16px; }
+.lines b.miss { color: #b45309; text-decoration: underline; }
+.dock-static { margin-top: 18px; display: grid; gap: 8px; }
+.total.warn { color: #b45309; }
+.timeline .stopn { font-weight: 800; color: var(--green); }
+.timeline li.home b { font-size: 17px; }

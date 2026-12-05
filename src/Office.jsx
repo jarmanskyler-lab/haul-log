@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   db, put, putMany, all, removeRecord, animalLine, contactLabel, cityState, contactKey, hasContact, emptyContact,
-  payerOf, chargeOf, money, billText, smsLink, when, where, haulTime, KEEP_DAYS, deletePickup, undoDelivery, reopenPickup
+  payerOf, chargeOf, money, billText, smsLink, when, where, haulTime, KEEP_DAYS, deletePickup, undoDelivery, reopenPickup, HOME, endTrip, pickupPlace
 } from './db'
 import { Field, Seg, Sheet, Thumb, useFirstPhoto, MediaGrid, ContactInput, useRecentContacts } from './ui'
 import { EditAnimalSheet, RouteEditor, TextCard, ConfirmDelete } from './Driver'
@@ -129,7 +129,7 @@ function Bills({ animals, pickups, trips }) {
         <section key={g.key} className="box">
           <div className="row"><b>{contactLabel(g.payer)}</b><strong>{money(g.total)}</strong></div>
           <div className="muted small">{g.animals.length} head{g.unpriced ? ` · ${g.unpriced} with no price yet` : ''}</div>
-          <button className="primary wide" onClick={() => setPay(g)}>Bill or mark paid</button>
+          <button className="primary wide" onClick={() => setPay(g)}>{g.animals.some((a) => chargeOf(a) == null) ? 'Add price' : 'Bill or mark paid'}</button>
         </section>
       ))}
       {trailers.map((t) => (
@@ -172,6 +172,22 @@ function PaySheet({ g, onClose }) {
     onClose()
   }
   const text = g.trip ? billText(g.payer, [], { label: 'Whole load', amount: g.total }) : billText(g.payer, g.animals)
+  // No bill or "paid" at $0: a price has to go on first.
+  const noPrice = !g.trip && g.animals.filter((a) => chargeOf(a) == null)
+  const [amt, setAmt] = useState('')
+  const savePrice = async () => {
+    const t = parseFloat(amt); if (!(t > 0)) return
+    await putMany(noPrice.map((a) => ({ ...a, price: { mode: 'share', amount: String(t / noPrice.length), note: `${money(t)} for ${noPrice.length} head` } })))
+    onClose()
+  }
+  if (noPrice && noPrice.length) return (
+    <Sheet title={contactLabel(g.payer)} onClose={onClose}>
+      <div className="total warn">No price yet for {noPrice.length} head</div>
+      <ul className="plain">{noPrice.map((a) => <li key={a.id}>{animalLine(a)}</li>)}</ul>
+      <Field label={`$ total for these ${noPrice.length} head`} type="number" inputMode="decimal" value={amt} onChange={setAmt} />
+      <button className="go wide" disabled={!(parseFloat(amt) > 0)} onClick={savePrice}>Save price</button>
+    </Sheet>
+  )
   return (
     <Sheet title={contactLabel(g.payer)} onClose={onClose}>
       <div className="total">{money(g.total)}{g.animals.length ? ` for ${g.animals.length} head` : ' for the whole load'}</div>
@@ -179,7 +195,7 @@ function PaySheet({ g, onClose }) {
       <section className="box">
         <div className="label">Got paid?</div>
         <Field label="Paid by (name, check #…)" value={by} onChange={setBy} />
-        <button className="go wide" onClick={save}>Mark paid</button>
+        <button className="go wide" onClick={save} disabled={!(g.total > 0)}>Mark paid</button>
       </section>
       <button className="wide" onClick={onClose}>Close</button>
     </Sheet>
@@ -199,8 +215,9 @@ function Trips({ trips, animals, pickups }) {
         const drops = new Set(on.filter((a) => a.deliveredAt).map((a) => a.deliveryId)).size
         return (
           <section key={t.id} className="box trip" onClick={() => setOpen(t)}>
-            <div className="row"><b>{when(t.startedAt)}</b><span className={'pill ' + (t.endedAt ? 'paid' : 'transit')}>{t.endedAt ? `Done · ${haulTime(t.startedAt, t.endedAt)}` : 'On the road'}</span></div>
-            <div className="muted">{on.length} head · {ps.length} pickup{ps.length === 1 ? '' : 's'} · {drops} drop{drops === 1 ? '' : 's'}</div>
+            <div className="row"><b className="bigplace">{HOME} → {t.endedAt ? HOME : 'on the road'}</b><span className={'pill ' + (t.endedAt ? 'paid' : 'transit')}>{t.endedAt ? haulTime(t.startedAt, t.endedAt) : 'On the road'}</span></div>
+            <div className="muted">{when(t.startedAt)}{t.endedAt ? ` to ${when(t.endedAt)}` : ''}</div>
+            <div className="muted">{ps.length + drops} stop{ps.length + drops === 1 ? '' : 's'}: {ps.length} pickup{ps.length === 1 ? '' : 's'}, {drops} deliver{drops === 1 ? 'y' : 'ies'} · {on.length} head</div>
           </section>
         )
       })}
@@ -208,6 +225,8 @@ function Trips({ trips, animals, pickups }) {
     </div>
   )
 }
+
+const trips_onTruck = (animals) => animals.filter((a) => a.pickedUpAt && !a.deliveredAt).length
 
 function TripSheet({ t, animals, pickups, onClose }) {
   const recent = useRecentContacts()
@@ -223,16 +242,23 @@ function TripSheet({ t, animals, pickups, onClose }) {
     ...events.map((e) => ({ at: e.at, kind: e.type === 'staged' ? `Staged at ${e.yard}` : e.type === 'handoff' ? `Handoff with ${e.driverName || 'driver'}` : 'Note', gps: e, id: e.id, notes: e.notes, by: e.by }))
   ].sort((a, b) => a.at - b.at)
   let count = 0
+  let n = 0
+  const live = trips_onTruck(animals)
   return (
-    <Sheet title={`Trip ${when(t.startedAt)}`} onClose={onClose}>
-      <p className="muted">{t.endedAt ? `Ended ${when(t.endedAt)} · ${haulTime(t.startedAt, t.endedAt)}` : 'Still on the road'} · {animals.length} head</p>
+    <Sheet full title={`${HOME} → ${t.endedAt ? HOME : 'on the road'}`} onClose={onClose}>
+      <p className="muted">{when(t.startedAt)}{t.endedAt ? ` to ${when(t.endedAt)} · ${haulTime(t.startedAt, t.endedAt)}` : ' · still on the road'} · {animals.length} head</p>
       <ol className="timeline">
+        <li className="home"><b>Left {HOME}</b> <span className="muted">{when(t.startedAt)}</span></li>
         {stops.map((s) => {
           if (s.got) count += s.got.length
           if (s.off) count -= s.off.length
+          const isStop = s.pickup || s.delivery
+          if (isStop) n += 1
+          const place = s.pickup ? pickupPlace(s.pickup) : cityState(s.who)
           return (
             <li key={s.id}>
-              <b>{s.kind}</b>{s.who ? ` · ${contactLabel(s.who)}${cityState(s.who) ? `, ${cityState(s.who)}` : ''}` : ''} <span className="muted">{when(s.at)}{s.by ? ` · by ${s.by}` : ''}</span>{s.gps?.lat != null && <> · <a href={`https://www.google.com/maps?q=${s.gps.lat},${s.gps.lng}`} target="_blank" rel="noreferrer">map</a></>}
+              {isStop && <div className="stopn">Stop {n} · {s.pickup ? 'Pickup' : 'Delivery'}{place ? ` · ${place}` : ''}</div>}
+              <b>{isStop ? '' : s.kind}</b>{s.who && hasContact(s.who) ? `${isStop ? '' : ' · '}${contactLabel(s.who)}` : ''} <span className="muted">{when(s.at)}{s.by ? ` · by ${s.by}` : ''}</span>{s.gps?.lat != null && <> · <a href={`https://www.google.com/maps?q=${s.gps.lat},${s.gps.lng}`} target="_blank" rel="noreferrer">map</a></>}
               {(s.got || s.off) && <div className="small">{(s.got || s.off).map(animalLine).join(', ')}</div>}
               {s.notes && <p className="note">{s.notes}</p>}
               {(s.got || s.off) && <div className="muted small">On the truck after: {count} head</div>}
@@ -245,6 +271,10 @@ function TripSheet({ t, animals, pickups, onClose }) {
             </li>
           )
         })}
+        {t.endedAt
+          ? <li className="home"><b>Back in {HOME}</b> <span className="muted">{when(t.endedAt)}</span></li>
+          : <li className="home"><button className="primary" disabled={live > 0} onClick={async () => { await endTrip(t); onClose() }}>Back in {HOME} · end trip</button>
+            {live > 0 && <div className="muted small">{live} head still on the truck.</div>}</li>}
       </ol>
       {editFrom && <PickupEdit p={editFrom} onClose={() => setEditFrom(null)} />}
     </Sheet>
