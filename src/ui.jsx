@@ -1,0 +1,151 @@
+import { useEffect, useRef, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db, STATES, contactKey, contactLabel, hasContact } from './db'
+import { fetchBlob } from './sync'
+
+export function Field({ label, onChange, ...rest }) {
+  return <label className="field"><span>{label}</span><input {...rest} value={rest.value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>
+}
+export function Area({ label, onChange, ...rest }) {
+  return <label className="field"><span>{label}</span><textarea rows={3} {...rest} value={rest.value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>
+}
+export function Select({ label, value, options, onChange }) {
+  return (
+    <label className="field"><span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => <option key={o} value={o}>{o || 'Choose…'}</option>)}
+      </select>
+    </label>
+  )
+}
+
+// Big tap buttons; tap again to clear.
+export function Chips({ options, value, onChange, small }) {
+  return (
+    <div className={'chips' + (small ? ' small' : '')}>
+      {options.map((o) => (
+        <button type="button" key={o} className={value === o ? 'on' : ''} onClick={() => onChange(value === o ? '' : o)}>{o}</button>
+      ))}
+    </div>
+  )
+}
+
+export function Seg({ options, value, onChange }) {
+  return (
+    <div className="seg">
+      {options.map(([k, l]) => <button type="button" key={k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>)}
+    </div>
+  )
+}
+
+export function Sheet({ title, onClose, children }) {
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        {title && <h2>{title}</h2>}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// A hidden camera input; call open() from inside a tap so the phone allows it.
+export function useCamera(onFiles) {
+  const ref = useRef()
+  const [accept, setAccept] = useState('image/*')
+  const input = (
+    <input ref={ref} type="file" accept={accept} capture="environment" hidden
+      onChange={(e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) onFiles(fs) }} />
+  )
+  const open = (kind = 'image/*') => { if (ref.current) { ref.current.accept = kind; setAccept(kind); ref.current.click() } }
+  return [input, open]
+}
+
+export function PhotoButton({ label, accept = 'image/*', onFiles, small, multiple = true }) {
+  const ref = useRef()
+  return (
+    <>
+      <button type="button" className={small ? 'small' : ''} onClick={(e) => { e.preventDefault(); ref.current.click() }}>{label}</button>
+      <input ref={ref} type="file" accept={accept} capture="environment" multiple={multiple} hidden
+        onChange={(e) => { const fs = [...e.target.files]; e.target.value = ''; onFiles(fs) }} />
+    </>
+  )
+}
+
+export function useBlobUrl(blob) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => {
+    if (!blob) return setUrl(null)
+    const u = URL.createObjectURL(blob); setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [blob])
+  return url
+}
+export function useMediaUrl(m) {
+  useEffect(() => { if (m && !m.blob && m.path) fetchBlob(m) }, [m?.id, m?.blob, m?.path])
+  return useBlobUrl(m?.blob)
+}
+
+export function Thumb({ m, size }) {
+  const url = useMediaUrl(m)
+  if (!m) return <div className="thumb empty" style={size ? { width: size, height: size } : null}>No photo</div>
+  if (!url) return <div className="thumb empty" style={size ? { width: size, height: size } : null}>{m.path ? '…' : ''}</div>
+  return m.kind === 'video'
+    ? <video className="thumb" src={url} muted playsInline style={size ? { width: size, height: size } : null} />
+    : <img className="thumb" src={url} alt="" style={size ? { width: size, height: size } : null} />
+}
+
+export function MediaGrid({ items, captions }) {
+  if (!items?.length) return null
+  return <div className="grid">{items.map((m) => <MediaItem key={m.id} m={m} caption={captions?.(m)} />)}</div>
+}
+function MediaItem({ m, caption }) {
+  const url = useMediaUrl(m)
+  const inner = !url ? <div className="loadingimg">{m.path ? 'Loading…' : ''}</div>
+    : m.kind === 'video' ? <video src={url} controls playsInline /> : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="" /></a>
+  return caption ? <figure className="animal">{inner}<figcaption>{caption}</figcaption></figure> : inner
+}
+
+// First photo of an animal (or any record).
+export function useFirstPhoto(refId) {
+  return useLiveQuery(() => (refId ? db.media.where('loadId').equals(refId).first() : null), [refId])
+}
+
+// Name / phone / place, with recent people one tap away.
+export function ContactInput({ label, value, onChange, recent = [], showPlace = true }) {
+  const v = value || {}
+  const set = (k) => (x) => onChange({ ...v, [k]: x })
+  const picks = recent.filter((c) => hasContact(c) && contactKey(c) !== contactKey(v)).slice(0, 6)
+  return (
+    <div className="contact-input">
+      {label && <div className="label">{label}</div>}
+      {picks.length > 0 && (
+        <div className="chips small recent">
+          {picks.map((c) => <button type="button" key={contactKey(c) + contactLabel(c)} onClick={() => onChange({ ...c })}>{contactLabel(c)}</button>)}
+        </div>
+      )}
+      <Field label="Name" value={v.name} onChange={set('name')} />
+      <Field label="Phone" type="tel" value={v.phone} onChange={set('phone')} />
+      {showPlace && <>
+        <Field label="Place or address" value={v.address} onChange={set('address')} />
+        <Select label="State" value={v.state || ''} options={['', ...STATES]} onChange={set('state')} />
+      </>}
+    </div>
+  )
+}
+
+// Everyone they've dealt with, most recent first, for one-tap picking.
+export function useRecentContacts() {
+  return useLiveQuery(async () => {
+    const recs = await db.loads.orderBy('createdAt').reverse().limit(400).toArray()
+    const seen = new Map()
+    for (const r of recs) {
+      for (const c of [r.to, r.from, r.payerOther, r.trailer?.payer]) {
+        if (!hasContact(c)) continue
+        const k = contactKey(c)
+        if (k && !seen.has(k)) seen.set(k, c)
+      }
+    }
+    return [...seen.values()]
+  }, [], [])
+}

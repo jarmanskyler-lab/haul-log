@@ -1,7 +1,12 @@
 import Dexie from 'dexie'
 
 // Everything is saved on the phone first, so the app works with no signal.
-// `synced: 0` marks records that still need to go to the online backup.
+// `synced: 0` marks records that still need to go to the shared database.
+// The `loads` table holds every record; `kind` says what it is:
+//   animal   – one animal: photo, sex, description, tag, where from, where to, who pays, price
+//   pickup   – one stop where animals got on (opened by the first ＋, closed by Done)
+//   delivery – one stop where animals came off
+//   trip     – the truck from empty to empty; built automatically
 export const db = new Dexie('haul-log')
 db.version(1).stores({
   loads: 'id, status, createdAt, paidAt, synced',
@@ -9,12 +14,13 @@ db.version(1).stores({
   media: 'id, loadId, eventId, at, synced',
   meta: 'key'
 })
+db.version(2).stores({ loads: 'id, kind, status, createdAt, paidAt, synced' })
 
 export const uid = () => crypto.randomUUID()
 
-export const ANIMAL_TYPES = ['Weaned cattle', 'Yearling cattle', '2 YO+ cattle', 'Dairy - dry', 'Dairy - wet']
-export const PRIORITIES = ['High', 'Medium', 'Low']
-export const DIRECTIONS = ['North', 'South', 'East', 'West']
+export const SEXES = ['Steer', 'Heifer', 'Bull', 'Cow', 'Calf']
+export const COLORS = ['Black', 'Red', 'Black baldy', 'Red baldy', 'White', 'Spotted', 'Brindle', 'Gray']
+export const TYPES = ['Weaned', 'Yearling', '2 YO+', 'Dairy - dry', 'Dairy - wet']
 export const YARDS = ['WA - Home base', 'UT - Staging']
 export const DOCS = [
   { key: 'bos', label: 'Bill of sale' },
@@ -22,110 +28,38 @@ export const DOCS = [
   { key: 'brand', label: 'Brand inspection' }
 ]
 export const STATES = 'AL AK AZ AR CA CO CT DE FL GA ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' ')
+export const KEEP_DAYS = 60
+export const BUSINESS = 'Steve Jarman Livestock Transportation'
 
-export const STATUS = { pending: 'Pending', transit: 'In transit', staged: 'Staged', delivered: 'Delivered', paid: 'Paid' }
-export const EVENT_LABEL = { pickup: 'Picked up', drop: 'Dropped off', staged: 'Staged', handoff: 'Handoff', paid: 'Paid', note: 'Note' }
+// ---------- people ----------
+export const emptyContact = () => ({ name: '', phone: '', address: '', state: '' })
+export const contactKey = (c) => (c?.phone ? c.phone.replace(/\D/g, '').slice(-10) : (c?.name || '').trim().toLowerCase()) || ''
+export const contactLabel = (c) => c?.name || c?.phone || c?.address || 'Not set'
+export const hasContact = (c) => !!(c && (c.name || c.phone || c.address))
 
-// A haul is one trip. It has stops (pickups and drops) and a list of animals,
-// each animal saying which stop it gets on at and which stop it gets off at.
-export const newPrice = () => ({ mode: 'quote', quote: '', rate: '', miles: '' })
-export const newStop = (kind) => ({
-  id: uid(), kind, name: '', phone: '', address: '', state: '', window: '', notes: '',
-  lat: null, lng: null, doneAt: null,
-  price: newPrice(), paid: false, paidBy: '', paidAt: null
-})
-export const newAnimal = (type, from, to) => ({
-  id: uid(), type: type || ANIMAL_TYPES[0], tag: '', notes: '', from: from || null, to: to || null, onAt: null, offAt: null
-})
+// ---------- saving ----------
+let whoAmI = ''
+export const setWhoAmI = (n) => { whoAmI = n || '' }
+export const me = () => whoAmI
 
-export function emptyLoad() {
-  const p = newStop('pickup'), d = newStop('drop')
-  return {
-    id: uid(), createdAt: Date.now(), status: 'pending',
-    priority: 'Medium', direction: '', notes: '',
-    stops: [p, d], animals: [],
-    docs: { bos: false, health: false, brand: false },
-    reminderHours: '', lastReminderAck: null,
-    paid: false, paidAt: null, keep: false, synced: 0
-  }
+export async function put(rec) {
+  const r = { ...rec, updatedAt: Date.now(), synced: 0 }
+  await db.loads.put(r)
+  return r
 }
-
-// Loads saved before multi-stop hauls existed get turned into the new shape.
-export function normalize(l) {
-  if (!l || l.stops) return l
-  const p = { ...newStop('pickup'), ...(l.pickup || {}), id: uid(), doneAt: l.pickedUpAt || null }
-  const d = { ...newStop('drop'), ...(l.delivery || {}), id: uid(), doneAt: l.deliveredAt || null,
-    price: l.pricing || newPrice(), paid: !!l.paid, paidBy: l.paidBy || '', paidAt: l.paidAt || null }
-  const n = parseInt(l.headCount) || 0
-  const animals = Array.from({ length: n }, () => ({ ...newAnimal(l.animalType, p.id, d.id), onAt: p.doneAt, offAt: d.doneAt }))
-  const { pickup, delivery, pricing, headCount, animalType, billing, paidBy, ...rest } = l
-  return { ...rest, stops: [p, d], animals }
+export async function putMany(recs) {
+  const now = Date.now()
+  const rs = recs.map((r) => ({ ...r, updatedAt: now, synced: 0 }))
+  await db.loads.bulkPut(rs)
+  return rs
 }
+export const all = (kind) => db.loads.where('kind').equals(kind).toArray().then((r) => r.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)))
 
-export const pickups = (l) => l.stops.filter((s) => s.kind === 'pickup')
-export const drops = (l) => l.stops.filter((s) => s.kind === 'drop')
-export const stopName = (s) => s ? (s.name || s.address || (s.state ? `${s.kind === 'pickup' ? 'Pickup' : 'Drop'} in ${s.state}` : s.kind === 'pickup' ? 'Pickup' : 'Drop')) : '?'
-export const animalsAt = (l, s) => l.animals.filter((a) => (s.kind === 'pickup' ? a.from === s.id : a.to === s.id))
-export const nextStop = (l) => l.stops.find((s) => !s.doneAt)
-
-// "3 hd: 2 Weaned cattle, 1 Dairy - wet"
-export function herdSummary(animals) {
-  if (!animals.length) return 'No animals yet'
-  const c = {}
-  for (const a of animals) c[a.type] = (c[a.type] || 0) + 1
-  const parts = Object.entries(c).map(([t, n]) => `${t} (${n})`)
-  return `${animals.length} hd · ${parts.join(', ')}`
-}
-
-export function priceOf(p) {
-  p = p || {}
-  if (p.mode === 'rate') {
-    const r = parseFloat(p.rate), m = parseFloat(p.miles)
-    return isFinite(r) && isFinite(m) ? r * m : null
-  }
-  const q = parseFloat(p.quote)
-  return isFinite(q) ? q : null
-}
-// Each customer (stop) is billed on its own; the haul total is the sum.
-export const billedStops = (l) => l.stops.filter((s) => priceOf(s.price) != null)
-export function loadPrice(l) {
-  const b = billedStops(l)
-  return b.length ? b.reduce((t, s) => t + priceOf(s.price), 0) : null
-}
-export const owed = (l) => billedStops(l).filter((s) => !s.paid).reduce((t, s) => t + priceOf(s.price), 0)
-
-export const money = (n) =>
-  n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-
-function deriveStatus(l) {
-  const b = billedStops(l)
-  const allDone = l.stops.length && l.stops.every((s) => s.doneAt)
-  if (allDone && b.length && b.every((s) => s.paid)) return 'paid'
-  if (allDone) return 'delivered'
-  if (l.stagedAt && l.stagedAt > Math.max(0, ...l.stops.map((s) => s.doneAt || 0))) return 'staged'
-  if (l.stops.some((s) => s.doneAt)) return 'transit'
-  return 'pending'
-}
-
-export async function saveLoad(load) {
-  const l = { ...load, updatedAt: Date.now(), synced: 0 }
-  l.status = deriveStatus(l)
-  const b = billedStops(l)
-  l.paid = l.status === 'paid'
-  l.paidAt = l.paid ? Math.max(...b.map((s) => s.paidAt || 0)) : null
-  l.startedAt = Math.min(...l.stops.map((s) => s.doneAt || Infinity))
-  if (!isFinite(l.startedAt)) l.startedAt = null
-  l.endedAt = l.stops.every((s) => s.doneAt) ? Math.max(...l.stops.map((s) => s.doneAt)) : null
-  await db.loads.put(l)
-  return l
-}
-
-// Records a step with time and place, and its photos/videos.
-export async function addEvent(load, type, fields, files, pos) {
+export async function addEvent(refId, type, fields, files, pos) {
   pos = pos || (await getPosition())
-  const ev = { id: uid(), loadId: load.id, type, at: Date.now(), by: whoAmI, ...pos, ...fields, synced: 0 }
+  const ev = { id: uid(), loadId: refId, type, at: Date.now(), by: whoAmI, ...pos, ...fields, synced: 0 }
   const ready = []
-  for (const f of files || []) ready.push({ ...pos, ...f, blob: await shrink(f.blob), id: uid(), loadId: load.id, eventId: ev.id, synced: 0 })
+  for (const f of files || []) ready.push({ ...pos, ...f, blob: await shrink(f.blob), id: uid(), loadId: f.loadId || refId, eventId: ev.id, synced: 0 })
   await db.transaction('rw', db.events, db.media, async () => {
     await db.events.put(ev)
     for (const f of ready) await db.media.put(f)
@@ -133,16 +67,18 @@ export async function addEvent(load, type, fields, files, pos) {
   return ev
 }
 
-export async function addMedia(load, file, extra) {
-  const pos = await getPosition()
-  await db.media.put({
-    id: uid(), loadId: load.id, eventId: null, at: Date.now(), ...pos,
-    kind: file.type.startsWith('video') ? 'video' : 'photo',
-    blob: await shrink(file), notes: '', ...extra, synced: 0
-  })
+export async function addPhoto(refId, file, extra, pos) {
+  pos = pos || (await getPosition())
+  const m = {
+    id: uid(), loadId: refId, eventId: null, at: Date.now(), ...pos,
+    kind: file.type?.startsWith('video') ? 'video' : 'photo',
+    blob: await shrink(file), notes: '', by: whoAmI, ...extra, synced: 0
+  }
+  await db.media.put(m)
+  return m
 }
 
-export async function deleteLoad(id) {
+export async function removeRecord(id) {
   await db.transaction('rw', db.loads, db.events, db.media, db.meta, async () => {
     const q = (await db.meta.get('pendingDeletes'))?.value || []
     await db.meta.put({ key: 'pendingDeletes', value: [...q, id] })
@@ -152,16 +88,130 @@ export async function deleteLoad(id) {
   })
 }
 
-// Paid hauls clear out 60 days after the last customer paid, unless he tapped Keep.
-export const KEEP_DAYS = 60
-export async function cleanupOldLoads() {
+// ---------- the truck ----------
+export const onTruck = (animals) => animals.filter((a) => a.pickedUpAt && !a.deliveredAt)
+
+// The trip the truck is on now, or a new one if the truck is empty.
+export async function currentTrip() {
+  const trips = await all('trip')
+  const open = trips.filter((t) => !t.endedAt).sort((a, b) => b.startedAt - a.startedAt)[0]
+  if (open) return open
+  return put({ id: uid(), kind: 'trip', startedAt: Date.now(), endedAt: null, createdAt: Date.now(), trailer: { amount: '', payer: emptyContact(), paid: false } })
+}
+// Ends a trip once nothing from it is left on the truck.
+export async function closeTripIfEmpty(tripId) {
+  if (!tripId) return
+  const animals = await all('animal')
+  const left = animals.filter((a) => a.tripId === tripId && a.pickedUpAt && !a.deliveredAt)
+  const t = await db.loads.get(tripId)
+  if (t && !left.length && !t.endedAt) await put({ ...t, endedAt: Date.now() })
+}
+
+export async function openPickup() {
+  const pos = await getPosition()
+  const trip = await currentTrip()
+  return put({ id: uid(), kind: 'pickup', tripId: trip.id, openedAt: Date.now(), closedAt: null, createdAt: Date.now(), ...pos, by: whoAmI, from: emptyContact(), notes: '', docs: { bos: false, health: false, brand: false } })
+}
+
+export const newAnimal = (pickup, last) => ({
+  id: uid(), kind: 'animal', createdAt: Date.now(), by: whoAmI,
+  pickupId: pickup?.id || null, tripId: pickup?.tripId || null, pickedUpAt: pickup ? Date.now() : null,
+  sex: last?.sex || '', color: last?.color || '', type: last?.type || '', tag: '', notes: '',
+  to: emptyContact(), deliveredAt: null, deliveryId: null,
+  payer: 'delivery', payerOther: emptyContact(),
+  price: { mode: '', amount: '', rate: '', miles: '', note: '' },
+  paid: false, paidAt: null, paidBy: '', keep: false
+})
+
+export const animalTitle = (a) => [a.color, a.type, a.sex].filter(Boolean).join(' ') || 'Animal'
+export const animalLine = (a) => `${animalTitle(a)}${a.tag ? ` #${a.tag}` : ''}`
+
+export function payerOf(a, pickups) {
+  if (a.payer === 'pickup') return pickups?.[a.pickupId]?.from || emptyContact()
+  if (a.payer === 'other') return a.payerOther || emptyContact()
+  return a.to || emptyContact()
+}
+// What this animal is charged. Per-mile and per-group prices are split evenly across the group.
+export function chargeOf(a) {
+  const p = a.price || {}
+  const n = (x) => (isFinite(parseFloat(x)) ? parseFloat(x) : null)
+  if (p.mode === 'head') return n(p.amount)
+  if (p.mode === 'share') return n(p.amount) // already this animal's share of a group or mile price
+  return null
+}
+
+export const money = (n) =>
+  n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+
+// Groups animals by where they're going.
+export function byDelivery(animals) {
+  const g = new Map()
+  for (const a of animals) {
+    const k = hasContact(a.to) ? contactKey(a.to) || contactLabel(a.to) : '__none'
+    if (!g.has(k)) g.set(k, { key: k, to: a.to, animals: [] })
+    g.get(k).animals.push(a)
+  }
+  return [...g.values()].sort((x, y) => (x.key === '__none') - (y.key === '__none'))
+}
+
+// Paid animals clear out 60 days after they were paid, unless marked Keep.
+export async function cleanup() {
   const cutoff = Date.now() - KEEP_DAYS * 864e5
-  const old = await db.loads.filter((l) => l.paid && !l.keep && l.paidAt && l.paidAt < cutoff).toArray()
-  for (const l of old) await deleteLoad(l.id)
+  const animals = await all('animal')
+  const old = animals.filter((a) => a.paid && !a.keep && a.paidAt && a.paidAt < cutoff)
+  for (const a of old) await removeRecord(a.id)
+  if (!old.length) return 0
+  const left = new Set((await all('animal')).map((a) => a.pickupId))
+  for (const p of await all('pickup')) if (p.closedAt && !left.has(p.id) && p.closedAt < cutoff) await removeRecord(p.id)
   return old.length
 }
 
-// GPS fix, with a short timeout so a weak signal never blocks him.
+// ---------- texts ----------
+const first = (n) => (n || '').trim().split(/\s+/)[0] || 'there'
+const time = (t) => new Date(t || Date.now()).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const byTime = (animals) => [...animals].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+const list = (animals) => byTime(animals).map((a) => `- ${animalLine(a)}`).join('\n')
+const head = (animals) => `${animals.length} head`
+const place = (c) => [c?.address, c?.state].filter(Boolean).join(', ') || contactLabel(c)
+const sign = `\n- Steve, ${BUSINESS}`
+
+export function pickupTextForSeller(pickup, animals) {
+  const dests = [...new Set(animals.map((a) => contactLabel(a.to)))].join(', ')
+  return `Hi ${first(pickup.from?.name)}, picked up ${head(animals)} ${time(pickup.closedAt)}:\n${list(animals)}\nHeaded to ${dests}.${sign}`
+}
+export function pickupTextForBuyer(pickup, animals, to) {
+  return `Hi ${first(to?.name)}, this is Steve with ${BUSINESS}. I picked up your ${head(animals)} from ${place(pickup.from)} ${time(pickup.closedAt)}:\n${list(animals)}\nI'll text when I'm close.${sign}`
+}
+export function deliveredText(to, animals, at) {
+  return `Hi ${first(to?.name)}, delivered ${head(animals)} ${time(at)}:\n${list(animals)}\nThanks for the business!${sign}`
+}
+export function billText(payer, animals, extra) {
+  // Animals priced together (per mile, or one price for the group) are listed once with the group total.
+  const lines = [], groups = new Map()
+  for (const a of byTime(animals)) {
+    if (a.price?.mode === 'share' && a.price.note) { const g = groups.get(a.price.note) || []; g.push(a); groups.set(a.price.note, g) }
+    else lines.push(`- ${animalLine(a)}: ${chargeOf(a) ? money(chargeOf(a)) : 'price not set'}`)
+  }
+  for (const [note, g] of groups) {
+    lines.push(...g.map((a) => `- ${animalLine(a)}`))
+    lines.push(`  ${money(g.reduce((t, a) => t + (chargeOf(a) || 0), 0))} (${note})`)
+  }
+  if (extra) lines.push(`- ${extra.label}: ${money(extra.amount)}`)
+  const total = animals.reduce((t, a) => t + (chargeOf(a) || 0), 0) + (extra?.amount || 0)
+  return `Hi ${first(payer?.name)}, here's the bill for hauling ${head(animals)}:\n${lines.join('\n')}\nTotal: ${money(total)}\nThank you!${sign}`
+}
+export const smsLink = (phone, body) => `sms:${(phone || '').replace(/[^\d+]/g, '')}?body=${encodeURIComponent(body)}`
+
+// Opens the phone's share menu with the photos attached, so they go in the text too.
+export async function shareWithPhotos(text, blobs) {
+  const files = blobs.filter(Boolean).slice(0, 10).map((b, i) => new File([b], `animal-${i + 1}.${b.type?.includes('video') ? 'mp4' : 'jpg'}`, { type: b.type || 'image/jpeg' }))
+  if (files.length && navigator.canShare?.({ files, text })) {
+    try { await navigator.share({ files, text }); return true } catch (e) { if (e.name === 'AbortError') return true }
+  }
+  return false
+}
+
+// ---------- place and time ----------
 export function getPosition() {
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve({ lat: null, lng: null })
@@ -172,61 +222,19 @@ export function getPosition() {
     )
   })
 }
-
-// Straight-line miles x 1.2 as a rough road-miles guess; he can type the real miles.
-export function estimateMiles(a, b) {
-  if (a?.lat == null || b?.lat == null) return null
-  const R = 3958.8, rad = (d) => (d * Math.PI) / 180
-  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng)
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2
-  return Math.round(2 * R * Math.asin(Math.sqrt(h)) * 1.2)
-}
-
 const placeStr = (x) => (x?.lat != null ? `${x.lat},${x.lng}` : [x?.address, x?.state].filter(Boolean).join(', '))
-export function mapsLink(place) {
-  const q = placeStr(place)
+export function mapsLink(p) {
+  const q = placeStr(p)
   return q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}` : null
 }
-export function routeLink(a, b) {
-  const o = placeStr(a), d = placeStr(b)
-  return o && d ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}` : null
-}
-// The whole trip in Maps, every stop in order.
-export function tripLink(l) {
-  const pts = l.stops.map(placeStr).filter(Boolean)
-  if (pts.length < 2) return null
-  return `https://www.google.com/maps/dir/${pts.map(encodeURIComponent).join('/')}`
-}
-
 export const when = (t) =>
   t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
 export const where = (o) => (o?.lat != null ? `${o.lat.toFixed(4)}, ${o.lng.toFixed(4)}` : 'No GPS')
-
-export const BUSINESS = 'Steve Jarman Livestock Transportation'
-const first = (n) => (n || '').trim().split(/\s+/)[0] || 'there'
-const time = () => new Date().toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-const herdShort = (animals) => herdSummary(animals).replace(' · ', ': ')
-
-// Ready-made texts to a stop's contact. He can change the words before sending.
-export function textFor(kind, l, s) {
-  const sign = `\n- Steve, ${BUSINESS}`
-  const herd = herdShort(animalsAt(l, s))
-  if (kind === 'bill') {
-    const p = s.price
-    const calc = p.mode === 'rate' && p.rate && p.miles ? `${Number(p.miles).toLocaleString()} mi x $${p.rate}/mi = ` : ''
-    return `Hi ${first(s.name)}, here's the bill for hauling ${herd}.\n${calc}${money(priceOf(p))}\nThank you!${sign}`
-  }
-  if (s.kind === 'pickup') {
-    return s.doneAt
-      ? `Hi ${first(s.name)}, picked up ${herd} ${time()}. All loaded and headed out. Thanks!${sign}`
-      : `Hi ${first(s.name)}, this is Steve with ${BUSINESS}. I'm on my way to pick up ${herd}${s.window ? ` (${s.window})` : ''}. I'll text when I'm close.${sign}`
-  }
-  if (s.doneAt) return `Hi ${first(s.name)}, dropped off ${herd} ${time()}. Thanks for the business!${sign}`
-  if (!l.startedAt) return `Hi ${first(s.name)}, this is Steve with ${BUSINESS}. I'm scheduled to haul ${herd} to you. I'll keep you posted.${sign}`
-  return `Hi ${first(s.name)}, I have your ${herd} loaded and on the way. I'll text when I'm close.${sign}`
+export function haulTime(a, b) {
+  if (!a || !b) return ''
+  const m = Math.max(0, Math.round((b - a) / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60)
+  return d ? `${d} day${d > 1 ? 's' : ''} ${h} hr` : h ? `${h} hr ${m % 60} min` : `${m} min`
 }
-
-export const smsLink = (phone, body) => `sms:${(phone || '').replace(/[^\d+]/g, '')}?body=${encodeURIComponent(body)}`
 
 // Photos are shrunk to about 1600 px before saving, so they upload fast on weak signal.
 export async function shrink(blob, max = 1600) {
@@ -242,7 +250,3 @@ export async function shrink(blob, max = 1600) {
     return out && out.size < blob.size ? out : blob
   } catch { return blob }
 }
-
-// The signed-in person's name, stamped on every step they record.
-let whoAmI = ''
-export const setWhoAmI = (n) => { whoAmI = n || '' }
