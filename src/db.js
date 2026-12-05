@@ -123,7 +123,7 @@ export async function saveLoad(load) {
 // Records a step with time and place, and its photos/videos.
 export async function addEvent(load, type, fields, files, pos) {
   pos = pos || (await getPosition())
-  const ev = { id: uid(), loadId: load.id, type, at: Date.now(), ...pos, ...fields, synced: 0 }
+  const ev = { id: uid(), loadId: load.id, type, at: Date.now(), by: whoAmI, ...pos, ...fields, synced: 0 }
   const ready = []
   for (const f of files || []) ready.push({ ...pos, ...f, blob: await shrink(f.blob), id: uid(), loadId: load.id, eventId: ev.id, synced: 0 })
   await db.transaction('rw', db.events, db.media, async () => {
@@ -242,3 +242,7 @@ export async function shrink(blob, max = 1600) {
     return out && out.size < blob.size ? out : blob
   } catch { return blob }
 }
+
+// The signed-in person's name, stamped on every step they record.
+let whoAmI = ''
+export const setWhoAmI = (n) => { whoAmI = n || '' }

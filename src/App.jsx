@@ -4,7 +4,7 @@ import {
   db, emptyLoad, normalize, saveLoad, addEvent, addMedia, deleteLoad, cleanupOldLoads, getPosition,
   newStop, newAnimal, newPrice, pickups, drops, stopName, animalsAt, nextStop, herdSummary,
   priceOf, loadPrice, owed, money, estimateMiles, mapsLink, routeLink, tripLink, when, where,
-  textFor, smsLink, ANIMAL_TYPES, PRIORITIES, DIRECTIONS, YARDS, DOCS, STATES, STATUS, EVENT_LABEL, KEEP_DAYS
+  textFor, smsLink, setWhoAmI, ANIMAL_TYPES, PRIORITIES, DIRECTIONS, YARDS, DOCS, STATES, STATUS, EVENT_LABEL, KEEP_DAYS
 } from './db'
 import { syncNow, backupConfigured, currentUser, signIn, signOut, startAutoSync, fetchBlob, supabase } from './sync'
 
@@ -53,6 +53,9 @@ export default function App() {
 
   if (backupConfigured() && user === undefined) return null
   if (backupConfigured() && !user) return <div className="app"><Header online={online} /><main><SignIn /></main></div>
+  const myName = user?.user_metadata?.name
+  if (backupConfigured() && user && !myName) return <div className="app"><Header online={online} /><main><NamePrompt onDone={setUser} /></main></div>
+  setWhoAmI(myName)
 
   return (
     <div className="app">
@@ -444,7 +447,7 @@ function Timeline({ load, events, media }) {
         const s = stopOf(e.stopId)
         return (
           <li key={e.id}>
-            <b>{EVENT_LABEL[e.type] || e.type}</b>{s ? ` at ${stopName(s)}` : ''}{e.yard ? ` at ${e.yard}` : ''} <span className="muted">{when(e.at)} · {where(e)}</span>
+            <b>{EVENT_LABEL[e.type] || e.type}</b>{s ? ` at ${stopName(s)}` : ''}{e.yard ? ` at ${e.yard}` : ''}{e.by ? ` · by ${e.by}` : ''} <span className="muted">{when(e.at)} · {where(e)}</span>
             {e.type === 'handoff' && <div>{e.driverName}{e.driverPhone ? ` (${e.driverPhone})` : ''}: {e.handoffDir === 'in' ? 'took on' : 'handed off'} {[e.headCount && `${e.headCount} hd`, e.handoffWhat].filter(Boolean).join(', ') || 'animals'}</div>}
             {e.animalNos?.length > 0 && <div>Animals {e.animalNos.map((x) => '#' + x).join(', ')}</div>}
             {e.paidBy && <div>Paid by {e.paidBy}</div>}
@@ -715,7 +718,7 @@ function SignIn() {
   const [msg, setMsg] = useState('')
   const go = async (e) => {
     e.preventDefault(); setMsg('Signing in…')
-    try { await signIn(email, pw); setMsg('') } catch (err) { setMsg(navigator.onLine ? err.message : 'Needs signal the first time. Try again when you have signal.') }
+    try { await signIn(email, pw); setMsg('') } catch (err) { setMsg(!navigator.onLine || /fetch/i.test(err.message) ? "Can't reach the server. Check your signal and try again." : err.message) }
   }
   return (
     <form className="box signin" onSubmit={go}>
@@ -739,7 +742,7 @@ function Account({ user }) {
   return (
     <div className="box">
       <h3>Shared records</h3>
-      <p className="muted">Signed in as {user?.email}</p>
+      <p className="muted">Signed in as {user?.user_metadata?.name} ({user?.email})</p>
       <p>{pending ? `${pending} change${pending > 1 ? 's' : ''} waiting for signal.` : 'Everything is shared.'} {last ? `Last synced ${when(last.value)}.` : ''}</p>
       <div className="actions">
         <button className="primary" onClick={run}>Sync now</button>
@@ -763,5 +766,27 @@ function Select({ label, value, options, onChange }) {
         {options.map((o) => <option key={o} value={o}>{o || 'Choose…'}</option>)}
       </select>
     </label>
+  )
+}
+
+function NamePrompt({ onDone }) {
+  const [name, setName] = useState('')
+  const [msg, setMsg] = useState('')
+  const save = async (e) => {
+    e.preventDefault()
+    if (!name.trim()) return
+    setMsg('Saving…')
+    const { data, error } = await supabase.auth.updateUser({ data: { name: name.trim() } })
+    if (error) return setMsg(navigator.onLine ? error.message : 'Needs signal. Try again when you have signal.')
+    onDone(data.user)
+  }
+  return (
+    <form className="box signin" onSubmit={save}>
+      <h2>What's your name?</h2>
+      <p className="muted">It shows on the steps you record, like "Picked up · by Steve".</p>
+      <Field label="Your name" autoComplete="given-name" value={name} onChange={setName} />
+      <button className="primary" type="submit">Continue</button>
+      {msg && <p className="note">{msg}</p>}
+    </form>
   )
 }
