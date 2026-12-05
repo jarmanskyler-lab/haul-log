@@ -65,7 +65,7 @@ function TruckHome({ animals, pickups }) {
 
       <h3>On the truck{truck.length ? ` · ${truck.length} head` : ''}</h3>
       {!truck.length && <p className="empty">Truck is empty.</p>}
-      {groups.map((g) => <DropCard key={g.key} g={g} onDeliver={() => setDeliver(g)} />)}
+      {groups.map((g) => <DropCard key={g.key} g={g} pmap={pmap} onDeliver={() => setDeliver(g)} />)}
       {truck.length > 0 && <button className="link-btn" onClick={() => setNoteOpen(true)}>＋ Note (staged, handoff, photo)</button>}
 
       <div className="dock">
@@ -99,7 +99,7 @@ function LoadSheet({ pickup, animals, onDetails, onClose }) {
     </Sheet>
   )
 }
-function LoadRow({ a, onTap }) {
+function LoadRow({ a, onTap, sub }) {
   const m = useFirstPhoto(a.id)
   return (
     <li onClick={onTap}>
@@ -107,32 +107,48 @@ function LoadRow({ a, onTap }) {
       <div>
         <b>{animalLine(a)}</b>
         {a.notes && <div className="muted small">{a.notes}</div>}
-        <div className={hasContact(a.to) ? 'drop' : 'drop unset'}>{hasContact(a.to) ? `→ ${[contactLabel(a.to), cityState(a.to)].filter(Boolean).join(', ')}` : 'Where to: not set'}</div>
+        {sub != null ? <div className="drop from">{sub}</div> : <div className={hasContact(a.to) ? 'drop' : 'drop unset'}>{hasContact(a.to) ? `→ ${[contactLabel(a.to), cityState(a.to)].filter(Boolean).join(', ')}` : 'Where to: not set'}</div>}
       </div>
     </li>
   )
 }
 
-function DropCard({ g, onDeliver }) {
+function DropCard({ g, pmap, onDeliver }) {
   const [open, setOpen] = useState(false)
   const [edit, setEdit] = useState(null)
   return (
-    <section className="box group">
-      <div className="row" onClick={() => setOpen(!open)}>
+    <section className="box group" onClick={() => setOpen(true)}>
+      <div className="row">
         <div><b>To {contactLabel(g.to)}</b>{cityState(g.to) && <div className="place">{cityState(g.to)}</div>}</div>
-        <span className="pill">{g.animals.length} head {open ? '▴' : '▾'}</span>
+        <span className="pill">{g.animals.length} head ›</span>
       </div>
       <div className="strip">{g.animals.map((a) => <AnimalChip key={a.id} a={a} onTap={() => setEdit(a)} />)}</div>
-      {edit && <EditAnimalSheet a={edit} onClose={() => setEdit(null)} />}
-      {open && (
-        <div className="row actions tight">
+      {edit && <div onClick={(e) => e.stopPropagation()}><EditAnimalSheet a={edit} onClose={() => setEdit(null)} /></div>}
+      <button className="outline wide" onClick={(e) => { e.stopPropagation(); onDeliver() }}>Deliver</button>
+      {open && <DropScreen g={g} pmap={pmap} onDeliver={() => { setOpen(false); onDeliver() }} onClose={() => setOpen(false)} />}
+    </section>
+  )
+}
+
+// One drop: every animal going there, where each came from. Tap one to open it.
+function DropScreen({ g, pmap, onDeliver, onClose }) {
+  const [edit, setEdit] = useState(null)
+  const fromOf = (a) => { const p = pmap[a.pickupId]; return p ? [contactLabel(p.from) !== 'Not set' ? contactLabel(p.from) : '', pickupPlace(p)].filter(Boolean).join(', ') : '' }
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <Sheet full title={`To ${contactLabel(g.to)}`} onClose={onClose}>
+        <p className="muted">{[cityState(g.to), `${g.animals.length} head`].filter(Boolean).join(' · ')}</p>
+        {(g.to?.phone || mapsLink(g.to)) && <div className="row tight">
           {g.to?.phone && <a className="button" href={`tel:${g.to.phone}`}>Call</a>}
           {mapsLink(g.to) && <a className="button" href={mapsLink(g.to)} target="_blank" rel="noreferrer">Directions</a>}
-          {!g.to?.phone && !mapsLink(g.to) && <span className="muted">No phone or address saved.</span>}
-        </div>
-      )}
-      <button className="outline wide" onClick={onDeliver}>Deliver</button>
-    </section>
+        </div>}
+        <ul className="loadlist">
+          {g.animals.map((a) => <LoadRow key={a.id} a={a} sub={fromOf(a) ? `From ${fromOf(a)}` : ''} onTap={() => setEdit(a)} />)}
+        </ul>
+        <button className="outline wide" onClick={onDeliver}>Deliver</button>
+        {edit && <EditAnimalSheet a={edit} onClose={() => setEdit(null)} />}
+      </Sheet>
+    </div>
   )
 }
 

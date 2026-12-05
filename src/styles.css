@@ -332,3 +332,5 @@ button.outline { color: var(--green); }
 .page-bg { background: var(--tan); align-items: stretch; z-index: 15; }
 .page { max-height: none; height: 100%; border-radius: 0; padding-top: max(16px, env(safe-area-inset-top)); }
 .page .sheet-top h2 { font-size: 24px; }
+.loadlist .drop.from { color: var(--muted, #6b7280); font-weight: 600; }
+.box.group { cursor: pointer; }
