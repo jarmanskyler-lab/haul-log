@@ -36,12 +36,6 @@ function Animals({ animals, pickups }) {
       {edit && (
         <EditAnimalSheet a={edit} onClose={() => setEdit(null)} extra={(x, setX) => (
           <>
-            <div className="box inner">
-              <div className="muted">From {contactLabel(pickups[x.pickupId]?.from)} · {when(x.pickedUpAt)}</div>
-              <div className="muted">To {contactLabel(x.to)}{x.deliveredAt ? ` · delivered ${when(x.deliveredAt)}` : ''}</div>
-              <div className="muted">Bill to {contactLabel(payerOf(x, pickups))} · {money(chargeOf(x))}{x.price?.note ? ` (${x.price.note})` : ''}</div>
-              <button className="small" onClick={() => { setRoute([x]); setEdit(null) }}>Change delivery, bill to or price</button>
-            </div>
             <label className="check"><input type="checkbox" checked={!!x.paid} onChange={() => setX({ ...x, paid: !x.paid, paidAt: !x.paid ? Date.now() : null })} /> Paid</label>
             <label className="check"><input type="checkbox" checked={!!x.keep} onChange={() => setX({ ...x, keep: !x.keep })} /> Keep past {KEEP_DAYS} days</label>
           </>
